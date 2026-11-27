@@ -1,12 +1,13 @@
 import datetime as dt
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app import audit
-from app.models import Animal, AnimalStatus, Bull, HerdGroup, Sex, User
+from app.models import Animal, AnimalStatus, AuditLog, Bull, HerdGroup, Sex, User
 from app.permissions import WRITE_ROLES
 from app.schemas import (
     AnimalCard,
@@ -21,6 +22,7 @@ from app.schemas import (
 from app.security import CurrentUser, DbSession, require_roles
 from app.services import herd_logic
 from app.services import passport as passport_service
+from app.services import passport_pdf, passport_token
 from app.services import scan as scan_service
 from app.services.completeness import DataWindow, find_issues
 from app.services.herd_logic import data_as_of
@@ -162,6 +164,51 @@ def get_passport(
     if animal is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Животное не найдено")
     return passport_service.build_passport(db, animal, as_of)
+
+
+@router.get(
+    "/{animal_id}/passport.pdf",
+    summary="PDF паспорта для ветконтроля и продажи (с QR-кодом проверки подлинности)",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}, "description": "PDF-документ"}},
+)
+def get_passport_pdf(animal_id: int, db: DbSession, user: CurrentUser):
+    """Каждая выдача записывается в журнал изменений (кто и когда выдал документ).
+    QR-код ведёт на `/verify/<код>`: страница без входа в систему покажет,
+    выдавался ли документ и вносились ли записи после печати."""
+    animal = passport_service.load_animal(db, animal_id)
+    if animal is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Животное не найдено")
+    passport = passport_service.build_passport(db, animal)
+    issued_at = dt.datetime.now(dt.UTC)
+    digest = passport_token.content_digest(passport)
+    token = passport_token.issue(animal.id, digest, issued_at)
+    url = passport_token.verify_url(token)
+    try:
+        pdf = passport_pdf.render(
+            passport, animal, token=token, verify_url=url, issued_at=issued_at, issued_by=user.full_name
+        )
+    except passport_pdf.FontNotFound as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from None
+
+    db.add(AuditLog(
+        user_id=user.id,
+        user_name=user.full_name,
+        user_role=user.role.value,
+        action="export",
+        entity="passport_pdf",
+        entity_id=animal.id,
+        animal_id=animal.id,
+        changes={"token": token, "digest": digest, "as_of": passport.as_of.isoformat()},
+    ))
+    db.commit()
+
+    filename = f"passport_{animal.inzh or animal.inv_number}.pdf"
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
 
 
 @router.post("", response_model=AnimalOut, status_code=status.HTTP_201_CREATED)

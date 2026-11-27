@@ -23,5 +23,14 @@ class Settings(BaseSettings):
     # Пароль демо-пользователей, которых создаёт `python -m app.seed`.
     demo_password: str = "demo1234"
 
+    # PDF паспорта
+    farm_name: str = "Молочный комплекс"
+    # Адрес, по которому QR-код из PDF откроет страницу проверки. Для проверки с телефона
+    # укажите адрес сервера в сети фермы, например http://192.168.1.10:8000
+    public_base_url: str = "http://localhost:8000"
+    # Шрифт с кириллицей (TTF). Если не задан — ищется DejaVu Sans / Arial / Liberation Sans
+    pdf_font_path: str | None = None
+    pdf_font_bold_path: str | None = None
+
 
 settings = Settings()

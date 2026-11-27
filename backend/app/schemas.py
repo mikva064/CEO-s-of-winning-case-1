@@ -339,6 +339,27 @@ class PassportOut(BaseModel):
     history: list[AuditOut]
 
 
+class PassportCheck(BaseModel):
+    """Результат проверки распечатанного паспорта по QR-коду (доступно без входа)."""
+
+    valid: bool
+    message: str
+    farm_name: str
+    issued_at: dt.datetime | None = None
+    data_changed: bool | None = Field(
+        default=None, description="После выдачи документа в паспорт вносились записи"
+    )
+    inzh: str | None = None
+    inv_number: int | None = None
+    name: str | None = None
+    sex: Sex | None = None
+    breed: str | None = None
+    birth_date: dt.date | None = None
+    status: AnimalStatus | None = None
+    disposal_date: dt.date | None = None
+    disposal_kind: DisposalKind | None = None
+
+
 # ---------- Сканирование бирки ----------
 
 
@@ -354,7 +375,7 @@ class AnimalCard(BaseModel):
 
 
 class ScanCandidate(BaseModel):
-    match: Literal["inzh_exact", "inv_number", "inzh_suffix", "inzh_fuzzy"]
+    match: Literal["passport_qr", "inzh_exact", "inv_number", "inzh_suffix", "inzh_fuzzy"]
     confidence: float = Field(description="0–1: насколько уверенно найдено")
     card: AnimalCard
 

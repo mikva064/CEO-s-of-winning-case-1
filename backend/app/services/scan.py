@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Animal, AnimalStatus
+from app.services import passport_token
 
 # Что распознавание путает с цифрами
 _CONFUSABLE = str.maketrans({
@@ -44,7 +45,7 @@ MIN_SUFFIX_DIGITS = 4
 @dataclass(frozen=True)
 class Match:
     animal: Animal
-    kind: str  # inzh_exact | inv_number | inzh_suffix | inzh_fuzzy
+    kind: str  # passport_qr | inzh_exact | inv_number | inzh_suffix | inzh_fuzzy
     confidence: float
 
 
@@ -88,6 +89,13 @@ def _within_one_edit(a: str, b: str) -> bool:
 
 
 def find_candidates(db: Session, text: str, limit: int = 3) -> tuple[list[Match], list[str]]:
+    # QR-код с распечатанного паспорта: подписанная ссылка однозначно указывает на животное
+    token = passport_token.find_in_text(text)
+    if token is not None:
+        animal = db.get(Animal, token.animal_id)
+        if animal is not None:
+            return [Match(animal, "passport_qr", 1.0)], []
+
     runs, corrected = digit_runs(text)
     found: dict[int, Match] = {}
 
