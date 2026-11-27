@@ -420,3 +420,133 @@ class TaskItem(BaseModel):
     animal: AnimalShort
     group_name: str | None
     message: str
+
+
+# ---------- Аналитика ----------
+
+
+class Insight(BaseModel):
+    """Вывод из данных одной фразой — для руководителя и для защиты решения."""
+
+    code: str
+    severity: Literal["warning", "info"]
+    text: str
+
+
+class RateRow(BaseModel):
+    value: str
+    inseminations: int
+    checked: int = Field(description="Осеменения с результатом УЗИ")
+    pregnant: int
+    rate_pct: float | None = Field(description="Стельность, % от проверенных")
+    ci_low_pct: float | None = Field(description="Нижняя граница 95% доверительного интервала")
+    ci_high_pct: float | None
+    flag: Literal["below", "above"] | None = Field(
+        description="Достоверно ниже/выше средней по ферме (интервал не задевает среднюю)"
+    )
+
+
+class Breakdown(BaseModel):
+    key: str
+    title: str
+    rows: list[RateRow]
+
+
+class ReproductionOverall(BaseModel):
+    inseminations: int
+    checked: int
+    pregnant: int
+    rate_pct: float | None
+    heifers_rate_pct: float | None
+    cows_rate_pct: float | None
+    inseminations_per_pregnancy: float | None = Field(description="Индекс осеменения: доз на одну стельность")
+    conceptions: int
+    days_open_median: int | None = Field(description="Сервис-период (отёл → плодотворное осеменение), медиана")
+    days_open_avg: float | None
+    days_open_over_150_pct: float | None
+    first_service_dim_median: int | None = Field(description="Дней от отёла до первого осеменения, медиана")
+    return_intervals: dict[str, int] = Field(description="Через сколько дней повторяли осеменение")
+    missed_heat_pct: float | None = Field(description="Доля повторных осеменений через 36–48 дней")
+
+
+class ReproductionReport(BaseModel):
+    as_of: dt.date
+    date_from: dt.date | None
+    date_to: dt.date
+    overall: ReproductionOverall
+    breakdowns: list[Breakdown]
+    insights: list[Insight]
+
+
+class RepeatBreederItem(BaseModel):
+    animal: AnimalShort
+    group_name: str | None
+    failed_in_row: int
+    inseminations_in_cycle: int
+    last_calving_date: dt.date | None
+    days_since_calving: int | None
+    last_insemination_date: dt.date
+    last_result: UltrasoundResult | None
+    bulls: list[str]
+    diagnoses_since_calving: list[str]
+    recommendation: str
+    cull_candidate: bool
+
+
+class RepeatBreedersReport(BaseModel):
+    as_of: dt.date
+    min_failures: int
+    total: int
+    cull_candidates: int
+    items: list[RepeatBreederItem]
+
+
+class MastitisEvidence(BaseModel):
+    """Как соматика предсказывала мастит на этой ферме (по всей истории)."""
+
+    horizon_days: int
+    tests: int
+    mastitis_cases: int
+    rate_normal_pct: float | None = Field(description="Мастит в ближайшие дни после дойки с соматикой ≤200")
+    rate_above_200_pct: float | None
+    rate_above_400_pct: float | None
+    risk_ratio_above_400: float | None
+    cases_with_prior_test: int
+    cases_warned_pct: float | None = Field(description="Доля маститов, перед которыми соматика уже была >200")
+    milk_loss_kg_above_400: float | None
+
+
+class MastitisRiskItem(BaseModel):
+    animal: AnimalShort
+    group_name: str | None
+    level: Literal["high", "medium"]
+    test_date: dt.date
+    scc_thousand: float
+    prev_scc_thousand: float | None
+    milk_kg: float | None
+    prev_milk_kg: float | None
+    mastitis_cases: int
+    last_mastitis_date: dt.date | None
+    reason: str
+    recommendation: str
+
+
+class MastitisRiskReport(BaseModel):
+    as_of: dt.date
+    thresholds: dict[str, int]
+    high: int
+    medium: int
+    evidence: MastitisEvidence
+    insights: list[Insight]
+    items: list[MastitisRiskItem]
+
+
+class AnalyticsOverview(BaseModel):
+    as_of: dt.date
+    reproduction: ReproductionOverall
+    repeat_breeders: int
+    cull_candidates: int
+    mastitis_high: int
+    mastitis_medium: int
+    mastitis_evidence: MastitisEvidence
+    insights: list[Insight]

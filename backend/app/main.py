@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import models  # noqa: F401  (регистрирует таблицы в metadata)
 from app.config import settings
 from app.db import Base, engine
-from app.routers import animals, auth, events, herd, imports, reference
+from app.routers import analytics, animals, auth, events, herd, imports, reference
 
 
 @asynccontextmanager
@@ -38,6 +38,7 @@ app.include_router(reference.router, prefix=API_PREFIX)
 for router in events.routers:
     app.include_router(router, prefix=API_PREFIX)
 app.include_router(herd.router, prefix=API_PREFIX)
+app.include_router(analytics.router, prefix=API_PREFIX)
 app.include_router(imports.router, prefix=API_PREFIX)
 
 

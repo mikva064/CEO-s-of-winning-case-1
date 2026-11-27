@@ -214,7 +214,7 @@ def test_passport_flags_missing_data(client, login):
 
 def test_herd_summary(client, login):
     data = client.get("/api/herd/summary", headers=login("manager")).json()
-    assert data["total_in_herd"] == 6  # 7 голов, одна выбракована
+    assert data["total_in_herd"] == 8  # 9 голов, одна выбракована
     assert data["by_status"]["culled"] == 1
     assert data["repro"]["pregnant"] == 2
     assert data["under_milk_withdrawal"] == 1

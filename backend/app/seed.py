@@ -188,6 +188,23 @@ class Seeder:
         self.add(Insemination(animal_id=maika.id, date=ago(273), bull_id=rinaldo.id, technician="Ахметов Б.", detection_method="синхронизация", ultrasound_date=ago(240), ultrasound_result=UltrasoundResult.pregnant), "zootech")
         self.milk_tests(maika, ago(400), [370, 340, 310, 280, 250], base=28)
 
+        # 1007 Ромашка — после эндометрита 4 неудачных осеменения подряд (кандидат на выбраковку)
+        romashka = self.animal(inv_number=1007, inzh="KZT171204556", name="Ромашка", sex=Sex.female, birth_date=ago(4 * 365), origin="покупка", arrival_date=ago(3 * 365), group="Дойное стадо")
+        romashka_calving = ago(280)
+        self.add(Calving(animal_id=romashka.id, date=romashka_calving, lactation_number=2, ease="тяжёлый", calf_sex=Sex.male, calf_weight_kg=41), "operator")
+        self.add(Treatment(animal_id=romashka.id, date=ago(270), diagnosis="Эндометрит острый", drug="Окситоцин", course_days=5, milk_withdrawal_days=3, veterinarian="Жумабаев Е."), "vet")
+        for days, bull in ((220, kyran), (199, maverick), (160, rinaldo), (138, kyran)):
+            self.add(Insemination(animal_id=romashka.id, date=ago(days), bull_id=bull.id, technician="Сейткали Н.", detection_method="наблюдение", ultrasound_date=ago(days - 32), ultrasound_result=UltrasoundResult.open), "zootech")
+        self.milk_tests(romashka, romashka_calving, [250, 190, 130, 70, 10], base=25)
+
+        # 1008 Сауле — соматика растёт третью дойку подряд: ранний риск мастита
+        saule = self.animal(inv_number=1008, inzh="KZT138860214", name="Сауле", sex=Sex.female, birth_date=ago(5 * 365), origin="покупка", arrival_date=ago(3 * 365), group="Дойное стадо")
+        saule_calving = ago(120)
+        self.add(Calving(animal_id=saule.id, date=saule_calving, lactation_number=3, ease="лёгкий", calf_sex=Sex.female, calf_weight_kg=37), "operator")
+        for days, milk, scc in ((90, 36.2, 150), (60, 34.8, 280), (30, 29.1, 520)):
+            test_date = ago(days)
+            self.add(MilkTest(animal_id=saule.id, date=test_date, milk_kg=milk, fat_pct=3.9, protein_pct=3.3, scc_thousand=scc, dim=(test_date - saule_calving).days), "operator")
+
 
 def ensure_users(db: Session) -> None:
     """Создать демо-пользователей, если в базе ещё никого нет."""
