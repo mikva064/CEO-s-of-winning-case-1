@@ -757,10 +757,13 @@ def mastitis_risk(db: Session, as_of: dt.date) -> MastitisRiskReport:
 
 
 def overview(db: Session, as_of: dt.date) -> AnalyticsOverview:
+    from app.services import breeding  # breeding сам использует помощники отсюда
+
     repro = reproduction(db, as_of)
     breeders = repeat_breeders(db, as_of)
     mastitis = mastitis_risk(db, as_of)
-    insights = list(repro.insights) + list(mastitis.insights)
+    inbreeding = breeding.history(db, as_of)
+    insights = list(repro.insights) + list(inbreeding.insights) + list(mastitis.insights)
     if breeders.total:
         insights.append(Insight(
             code="repeat_breeders",

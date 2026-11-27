@@ -37,6 +37,7 @@ from app.models import (
 )
 from app.permissions import WRITE_ROLES
 from app.security import CurrentUser, DbSession, require_roles
+from app.services import breeding
 
 Hook = Callable[[Session, Any, User], None]
 
@@ -172,6 +173,33 @@ def make_router(spec: EventSpec) -> APIRouter:
 # ---------- Особенности отдельных журналов ----------
 
 
+def _build_insemination(
+    db: Session, payload: schemas.InseminationCreate, animal: Animal, _user: User
+) -> Insemination:
+    """Не даём осеменить корову родственным быком (отец, дед по матери…) без явного подтверждения."""
+    obj = Insemination(**payload.model_dump(exclude={"allow_related"}))
+    if obj.bull_id is None or payload.allow_related:
+        return obj
+    _get_or_404(db, Bull, obj.bull_id, "Бык")
+    related = breeding.related_bull(db, animal, obj.bull_id)
+    if related is not None and related.risk == "forbidden":
+        bull = db.get(Bull, obj.bull_id)
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail={
+                "code": "related_bull",
+                "message": (
+                    f"Бык {bull.name or bull.code} — {related.relation} этой коровы: "
+                    f"инбридинг телёнка {related.inbreeding_pct:g}%. Выберите другого быка "
+                    f"(GET /api/breeding/animals/{animal.id}/bulls) или подтвердите с allow_related=true."
+                ),
+                "relation": related.relation,
+                "inbreeding_pct": related.inbreeding_pct,
+            },
+        )
+    return obj
+
+
 def _validate_insemination(db: Session, obj: Insemination, _animal: Animal) -> None:
     if obj.bull_id is not None:
         _get_or_404(db, Bull, obj.bull_id, "Бык")
@@ -278,9 +306,11 @@ SPECS = [
         model=Insemination,
         path="inseminations",
         tag="Осеменения",
-        create_schema=schemas.InseminationIn,
+        create_schema=schemas.InseminationCreate,
         out_schema=schemas.InseminationOut,
+        patch_schema=schemas.partial(schemas.InseminationIn, "InseminationPatch"),
         female_only=True,
+        build=_build_insemination,
         validate=_validate_insemination,
         write_roles=WRITE_ROLES["inseminations"],
     ),

@@ -150,6 +150,13 @@ class InseminationIn(BaseModel):
     ultrasound_result: UltrasoundResult | None = None
 
 
+class InseminationCreate(InseminationIn):
+    allow_related: bool = Field(
+        default=False,
+        description="Осеменить родственным быком несмотря на предупреждение (инбридинг 6,25% и выше)",
+    )
+
+
 class InseminationOut(InseminationIn, ORM):
     id: int
     bull: BullOut | None = None
@@ -560,6 +567,95 @@ class MastitisRiskReport(BaseModel):
     evidence: MastitisEvidence
     insights: list[Insight]
     items: list[MastitisRiskItem]
+
+
+# ---------- Подбор быка ----------
+
+
+BreedingRisk = Literal["ok", "caution", "forbidden"]
+
+
+class RelatedBull(BaseModel):
+    relation: str | None
+    inbreeding_pct: float = Field(description="Коэффициент инбридинга телёнка, %")
+    risk: BreedingRisk
+
+
+class PedigreeBull(BaseModel):
+    bull: BullOut
+    generation: int = Field(description="1 — отец, 2 — отец матери, 3 — отец бабушки…")
+    relation: str
+
+
+class ForbiddenBull(BaseModel):
+    bull: BullOut
+    relation: str
+    inbreeding_pct: float
+
+
+class BullOption(BaseModel):
+    bull: BullOut
+    risk: BreedingRisk = Field(description="forbidden — инбридинг 6,25% и выше; caution — дальнее родство")
+    allowed: bool
+    relation: str | None
+    inbreeding_pct: float
+    beef_bull: bool = Field(description="Мясная порода: телята на откорм, не на ремонт стада")
+    conception_rate_pct: float | None = Field(description="Стельность от этого быка на ферме")
+    inseminations_checked: int
+    conception_flag: Literal["below", "above"] | None
+    daughters_with_milk: int
+    daughters_avg_milk_kg: float | None = Field(description="Средний суточный удой дочерей в 1-ю лактацию")
+    daughters_milk_diff_kg: float | None = Field(description="Разница с первотёлками стада")
+    reasons: list[str]
+
+
+class BullAdvice(BaseModel):
+    animal: AnimalShort
+    breed: str | None
+    pedigree_bulls: list[PedigreeBull]
+    herd_first_lactation_milk_kg: float | None
+    recommended: BullOption | None
+    options: list[BullOption]
+    message: str
+
+
+class BreedingPlanItem(BaseModel):
+    animal: AnimalShort
+    group_name: str | None
+    category: Literal["тёлка", "корова"]
+    repro_state: str
+    recommended: BullOut | None
+    recommended_reasons: list[str]
+    alternatives: list[BullOut]
+    forbidden: list[ForbiddenBull]
+
+
+class BreedingPlan(BaseModel):
+    as_of: dt.date
+    total: int
+    with_forbidden_bulls: int
+    load_by_bull: dict[str, int] = Field(description="Сколько животных рекомендовано на каждого быка (код)")
+    items: list[BreedingPlanItem]
+
+
+class InbredAnimal(BaseModel):
+    animal: AnimalShort
+    birth_date: dt.date | None
+    father: BullOut | None
+    inbreeding_pct: float
+    note: str
+
+
+class InbreedingReport(BaseModel):
+    as_of: dt.date
+    inseminations: int
+    related_inseminations: int
+    related_by_relation: dict[str, int]
+    related_pregnant_by_relation: dict[str, int]
+    inbred_animals: int
+    inbred_in_herd: int
+    items: list[InbredAnimal]
+    insights: list[Insight]
 
 
 class AnalyticsOverview(BaseModel):
