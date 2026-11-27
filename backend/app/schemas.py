@@ -1,0 +1,422 @@
+"""Схемы запросов и ответов API (Pydantic)."""
+
+import datetime as dt
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, create_model
+
+from app.models import AnimalStatus, DisposalKind, Role, Sex, UltrasoundResult
+
+
+class ORM(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+def partial(model: type[BaseModel], name: str) -> type[BaseModel]:
+    """Схема для PATCH: те же поля, все необязательные; животное менять нельзя."""
+    fields: dict[str, Any] = {
+        field_name: (field.annotation | None, None)
+        for field_name, field in model.model_fields.items()
+        if field_name != "animal_id"
+    }
+    return create_model(name, **fields)
+
+
+# ---------- Пользователи ----------
+
+
+class UserOut(ORM):
+    id: int
+    username: str
+    full_name: str
+    role: Role
+    is_active: bool
+
+
+class UserIn(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    full_name: str = Field(min_length=1, max_length=128)
+    role: Role
+    password: str = Field(min_length=8)
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    user: UserOut
+
+
+# ---------- Справочники ----------
+
+
+class GroupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    description: str | None = None
+
+
+class GroupOut(GroupIn, ORM):
+    id: int
+
+
+class BullIn(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+    name: str | None = None
+    breed: str | None = None
+    supplier: str | None = None
+    country: str | None = None
+
+
+class BullOut(BullIn, ORM):
+    id: int
+
+
+# ---------- Животные ----------
+
+
+class AnimalShort(ORM):
+    id: int
+    inv_number: int
+    inzh: str | None
+    name: str | None
+    sex: Sex
+    status: AnimalStatus
+
+
+class AnimalIn(BaseModel):
+    inv_number: int = Field(gt=0)
+    inzh: str | None = Field(default=None, max_length=20)
+    name: str | None = None
+    sex: Sex
+    breed: str | None = None
+    birth_date: dt.date | None = None
+    mother_id: int | None = None
+    father_id: int | None = None
+    origin: str | None = None
+    origin_country_number: str | None = None
+    arrival_date: dt.date | None = None
+    group_id: int | None = Field(
+        default=None, description="Начальная группа. Дальше группа меняется только перемещением."
+    )
+    note: str | None = None
+
+
+# Группа и статус в PATCH не меняются: для этого есть перемещение и выбытие,
+# чтобы у каждого изменения была дата и основание.
+AnimalPatch = create_model(
+    "AnimalPatch",
+    **{
+        name: (field.annotation | None, None)
+        for name, field in AnimalIn.model_fields.items()
+        if name != "group_id"
+    },
+)
+
+
+class AnimalOut(ORM):
+    id: int
+    inv_number: int
+    inzh: str | None
+    name: str | None
+    sex: Sex
+    breed: str | None
+    birth_date: dt.date | None
+    mother_id: int | None
+    father_id: int | None
+    origin: str | None
+    origin_country_number: str | None
+    arrival_date: dt.date | None
+    group: GroupOut | None
+    status: AnimalStatus
+    note: str | None
+
+
+class AnimalPage(BaseModel):
+    total: int
+    items: list[AnimalOut]
+
+
+# ---------- События ----------
+
+
+class InseminationIn(BaseModel):
+    animal_id: int
+    date: dt.date
+    bull_id: int | None = None
+    bull_raw: str | None = None
+    sexed_semen: bool | None = None
+    technician: str | None = None
+    detection_method: str | None = None
+    ultrasound_date: dt.date | None = None
+    ultrasound_result: UltrasoundResult | None = None
+
+
+class InseminationOut(InseminationIn, ORM):
+    id: int
+    bull: BullOut | None = None
+
+
+class CalvingIn(BaseModel):
+    animal_id: int
+    date: dt.date
+    lactation_number: int | None = Field(
+        default=None, description="Если не указан — считается по предыдущим отёлам"
+    )
+    ease: str | None = None
+    calf_sex: Sex | None = None
+    calf_weight_kg: float | None = Field(default=None, gt=0, lt=100)
+    calf_id: int | None = None
+    note: str | None = None
+    # Регистрация телёнка в реестре вместе с отёлом (мать и отец проставятся сами)
+    calf_inv_number: int | None = Field(default=None, gt=0)
+    calf_inzh: str | None = None
+    calf_name: str | None = None
+
+
+class CalvingOut(ORM):
+    id: int
+    animal_id: int
+    date: dt.date
+    lactation_number: int | None
+    ease: str | None
+    calf_sex: Sex | None
+    calf_weight_kg: float | None
+    calf_id: int | None
+    note: str | None
+    calf: AnimalShort | None = None
+
+
+CalvingPatch = create_model(
+    "CalvingPatch",
+    **{
+        name: (field.annotation | None, None)
+        for name, field in CalvingIn.model_fields.items()
+        if name not in ("animal_id", "calf_inv_number", "calf_inzh", "calf_name")
+    },
+)
+
+
+class MilkTestIn(BaseModel):
+    animal_id: int
+    date: dt.date
+    milk_kg: float | None = Field(default=None, ge=0, le=120)
+    fat_pct: float | None = Field(default=None, ge=0, le=15)
+    protein_pct: float | None = Field(default=None, ge=0, le=10)
+    scc_thousand: float | None = Field(default=None, ge=0)
+    dim: int | None = Field(default=None, ge=0)
+
+
+class MilkTestOut(MilkTestIn, ORM):
+    id: int
+
+
+class TreatmentIn(BaseModel):
+    animal_id: int
+    date: dt.date
+    diagnosis: str = Field(min_length=1)
+    drug: str | None = None
+    dose: str | None = None
+    route: str | None = None
+    course_days: int | None = Field(default=None, ge=1)
+    milk_withdrawal_days: int | None = Field(default=None, ge=0)
+    veterinarian: str | None = None
+
+
+class TreatmentOut(TreatmentIn, ORM):
+    id: int
+    milk_withdrawal_until: dt.date | None
+
+
+class VetEventIn(BaseModel):
+    animal_id: int
+    date: dt.date
+    event: str = Field(min_length=1)
+    product: str | None = None
+    batch: str | None = None
+    result: str | None = None
+    performed_by: str | None = None
+
+
+class VetEventOut(VetEventIn, ORM):
+    id: int
+
+
+class MovementIn(BaseModel):
+    animal_id: int
+    date: dt.date
+    from_group_id: int | None = Field(default=None, description="Если не указано — текущая группа")
+    to_group_id: int
+    reason: str | None = None
+
+
+class MovementOut(MovementIn, ORM):
+    id: int
+    from_group: GroupOut | None = None
+    to_group: GroupOut
+
+
+class DisposalIn(BaseModel):
+    animal_id: int
+    date: dt.date
+    kind: DisposalKind
+    reason: str | None = None
+    live_weight_kg: float | None = Field(default=None, gt=0)
+    act_number: str | None = None
+
+
+class DisposalOut(DisposalIn, ORM):
+    id: int
+
+
+# ---------- Журнал изменений ----------
+
+
+class AuditOut(ORM):
+    id: int
+    created_at: dt.datetime
+    user_name: str | None
+    user_role: str | None
+    action: str
+    entity: str
+    entity_id: int
+    animal_id: int | None
+    changes: dict
+
+
+# ---------- Паспорт ----------
+
+
+class Issue(BaseModel):
+    code: str
+    severity: Literal["error", "warning"]
+    message: str
+
+
+class LactationOut(BaseModel):
+    number: int | None = Field(description="None — дойки до первого известного отёла")
+    start_date: dt.date | None
+    end_date: dt.date | None
+    tests_count: int
+    peak_milk_kg: float | None
+    avg_milk_kg: float | None
+    avg_fat_pct: float | None
+    avg_protein_pct: float | None
+    avg_scc_thousand: float | None
+    yield_305_kg: float | None = Field(description="Оценка удоя за 305 дней по контрольным дойкам")
+    tests: list[MilkTestOut]
+
+
+class TimelineItem(BaseModel):
+    date: dt.date
+    kind: str
+    title: str
+    details: str | None = None
+    entity_id: int
+
+
+ReproState = Literal["pregnant", "open", "awaiting_check", "not_inseminated", "not_applicable"]
+
+
+class PassportOut(BaseModel):
+    as_of: dt.date
+    animal: AnimalOut
+    mother: AnimalShort | None
+    father: BullOut | None
+    offspring: list[AnimalShort]
+    repro_state: ReproState
+    expected_calving_date: dt.date | None
+    milk_withdrawal_until: dt.date | None = Field(
+        description="Если сейчас идёт срок ожидания после лечения — молоко не сдавать до этой даты"
+    )
+    issues: list[Issue]
+    lactations: list[LactationOut]
+    inseminations: list[InseminationOut]
+    calvings: list[CalvingOut]
+    treatments: list[TreatmentOut]
+    vet_events: list[VetEventOut]
+    movements: list[MovementOut]
+    disposal: DisposalOut | None
+    timeline: list[TimelineItem]
+    history: list[AuditOut]
+
+
+# ---------- Сканирование бирки ----------
+
+
+class AnimalCard(BaseModel):
+    """Главное, что нужно увидеть у коровы в коровнике."""
+
+    animal: AnimalOut
+    repro_state: ReproState
+    expected_calving_date: dt.date | None
+    milk_withdrawal_until: dt.date | None
+    issues_count: int
+    last_events: list[TimelineItem]
+
+
+class ScanCandidate(BaseModel):
+    match: Literal["inzh_exact", "inv_number", "inzh_suffix", "inzh_fuzzy"]
+    confidence: float = Field(description="0–1: насколько уверенно найдено")
+    card: AnimalCard
+
+
+class ScanResult(BaseModel):
+    text: str
+    digits: list[str] = Field(description="Какие числа удалось выделить из распознанного текста")
+    candidates: list[ScanCandidate]
+
+
+# ---------- Картина по стаду ----------
+
+
+class GroupSummary(BaseModel):
+    group_id: int | None
+    group_name: str
+    total: int
+    females: int
+    males: int
+    pregnant: int
+    open: int
+    awaiting_check: int
+    incomplete: int
+
+
+class HerdSummary(BaseModel):
+    as_of: dt.date
+    total_in_herd: int
+    by_status: dict[str, int]
+    by_group: list[GroupSummary]
+    repro: dict[str, int]
+    incomplete_animals: int
+    issues_by_code: dict[str, int]
+    under_milk_withdrawal: int
+
+
+class IncompleteItem(BaseModel):
+    animal: AnimalShort
+    group_name: str | None
+    issues: list[Issue]
+
+
+class IncompletePage(BaseModel):
+    as_of: dt.date
+    total: int
+    items: list[IncompleteItem]
+
+
+class WithdrawalItem(BaseModel):
+    animal: AnimalShort
+    group_name: str | None
+    diagnosis: str
+    drug: str | None
+    treatment_date: dt.date
+    until: dt.date
+    days_left: int
+
+
+class TaskItem(BaseModel):
+    kind: Literal["pregnancy_check", "dry_off", "expected_calving"]
+    due_date: dt.date
+    overdue: bool
+    animal: AnimalShort
+    group_name: str | None
+    message: str

@@ -1,0 +1,42 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from sqlalchemy import select
+
+from app.importer.excel import WorkbookError
+from app.importer.loader import ImportConflict, run_import
+from app.models import AuditLog, User
+from app.security import DbSession, require_roles
+
+router = APIRouter(prefix="/import", tags=["Перенос данных"])
+
+MAX_UPLOAD_BYTES = 30 * 1024 * 1024
+
+
+@router.post("/excel", summary="Загрузить книгу Excel (9 листов) в пустую базу")
+async def import_excel(
+    db: DbSession,
+    file: Annotated[UploadFile, File(description="Файл .xlsx")],
+    dry_run: Annotated[bool, Query(description="Только проверить и показать отчёт, ничего не записывать")] = True,
+    user: User = Depends(require_roles()),
+):
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Файл больше 30 МБ")
+    try:
+        report = run_import(db, content, user=user, dry_run=dry_run)
+    except ImportConflict as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except WorkbookError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    return {"dry_run": dry_run, **report.as_dict()}
+
+
+@router.get("/last", summary="Отчёт о последнем импорте")
+def last_import(db: DbSession, _user: User = Depends(require_roles())):
+    entry = db.scalars(
+        select(AuditLog).where(AuditLog.entity == "import").order_by(AuditLog.id.desc()).limit(1)
+    ).first()
+    if entry is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Импорт ещё не выполнялся")
+    return {"imported_at": entry.created_at, "user_name": entry.user_name, **entry.changes}

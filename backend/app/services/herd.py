@@ -1,0 +1,194 @@
+"""Картина по стаду: сводка, неполные истории, «молоко не сдавать», задачи на ближайшие дни."""
+
+import datetime as dt
+from collections import Counter, defaultdict
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.models import Animal, AnimalStatus, Sex
+from app.schemas import (
+    AnimalShort,
+    GroupSummary,
+    HerdSummary,
+    IncompleteItem,
+    IncompletePage,
+    TaskItem,
+    WithdrawalItem,
+)
+from app.services import herd_logic
+from app.services.completeness import DataWindow, find_issues
+
+HERD_LOAD = (
+    selectinload(Animal.group),
+    selectinload(Animal.inseminations),
+    selectinload(Animal.calvings),
+    selectinload(Animal.milk_tests),
+    selectinload(Animal.treatments),
+    selectinload(Animal.disposal),
+)
+
+NO_GROUP = "Без группы"
+
+
+def load_animals(db: Session, *, in_herd_only: bool = False, group_id: int | None = None) -> list[Animal]:
+    query = select(Animal).options(*HERD_LOAD).order_by(Animal.inv_number)
+    if in_herd_only:
+        query = query.where(Animal.status == AnimalStatus.in_herd)
+    if group_id is not None:
+        query = query.where(Animal.group_id == group_id)
+    return list(db.scalars(query).all())
+
+
+def _group_name(animal: Animal) -> str | None:
+    return animal.group.name if animal.group else None
+
+
+def summary(db: Session, as_of: dt.date) -> HerdSummary:
+    animals = load_animals(db)
+    window = DataWindow.load(db)
+    in_herd = [a for a in animals if herd_logic.is_in_herd(a)]
+
+    groups: dict[tuple[int | None, str], Counter] = defaultdict(Counter)
+    repro: Counter = Counter()
+    issue_codes: Counter = Counter()
+    incomplete = 0
+    withdrawal = 0
+
+    for animal in in_herd:
+        key = (animal.group_id, _group_name(animal) or NO_GROUP)
+        counter = groups[key]
+        counter["total"] += 1
+        counter["females" if animal.sex == Sex.female else "males"] += 1
+
+        state = herd_logic.repro_state(animal)
+        if state != "not_applicable":
+            repro[state] += 1
+            if state in ("pregnant", "open", "awaiting_check"):
+                counter[state] += 1
+
+        issues = find_issues(animal, as_of, window)
+        if issues:
+            incomplete += 1
+            counter["incomplete"] += 1
+            issue_codes.update({i.code for i in issues})
+
+        if herd_logic.active_withdrawal_until(animal, as_of):
+            withdrawal += 1
+
+    by_group = [
+        GroupSummary(
+            group_id=group_id,
+            group_name=name,
+            total=c["total"],
+            females=c["females"],
+            males=c["males"],
+            pregnant=c["pregnant"],
+            open=c["open"],
+            awaiting_check=c["awaiting_check"],
+            incomplete=c["incomplete"],
+        )
+        for (group_id, name), c in sorted(groups.items(), key=lambda kv: kv[0][1])
+    ]
+
+    return HerdSummary(
+        as_of=as_of,
+        total_in_herd=len(in_herd),
+        by_status=dict(Counter(a.status.value for a in animals)),
+        by_group=by_group,
+        repro=dict(repro),
+        incomplete_animals=incomplete,
+        issues_by_code=dict(issue_codes.most_common()),
+        under_milk_withdrawal=withdrawal,
+    )
+
+
+def incomplete(
+    db: Session,
+    as_of: dt.date,
+    *,
+    code: str | None,
+    group_id: int | None,
+    include_disposed: bool,
+    limit: int,
+    offset: int,
+) -> IncompletePage:
+    window = DataWindow.load(db)
+    items = []
+    for animal in load_animals(db, in_herd_only=not include_disposed, group_id=group_id):
+        issues = find_issues(animal, as_of, window)
+        if code:
+            issues = [i for i in issues if i.code == code]
+        if issues:
+            items.append(
+                IncompleteItem(
+                    animal=AnimalShort.model_validate(animal),
+                    group_name=_group_name(animal),
+                    issues=issues,
+                )
+            )
+    # Сначала животные с ошибками, затем с большим числом замечаний
+    items.sort(key=lambda it: (-sum(i.severity == "error" for i in it.issues), -len(it.issues)))
+    return IncompletePage(as_of=as_of, total=len(items), items=items[offset : offset + limit])
+
+
+def milk_withdrawal(db: Session, as_of: dt.date) -> list[WithdrawalItem]:
+    """Коровы, чьё молоко сейчас нельзя сдавать в общий танк (идёт срок ожидания после лечения)."""
+    result = []
+    for animal in load_animals(db, in_herd_only=True):
+        for t in animal.treatments:
+            until = t.milk_withdrawal_until
+            if until and t.date <= as_of <= until:
+                result.append(
+                    WithdrawalItem(
+                        animal=AnimalShort.model_validate(animal),
+                        group_name=_group_name(animal),
+                        diagnosis=t.diagnosis,
+                        drug=t.drug,
+                        treatment_date=t.date,
+                        until=until,
+                        days_left=(until - as_of).days,
+                    )
+                )
+    result.sort(key=lambda item: (item.until, item.animal.inv_number))
+    return result
+
+
+def tasks(db: Session, as_of: dt.date, horizon_days: int) -> list[TaskItem]:
+    """Что нужно сделать в ближайшие дни: УЗИ, запуск в сухостой, ожидаемые отёлы."""
+    horizon = as_of + dt.timedelta(days=horizon_days)
+    result: list[TaskItem] = []
+
+    def add(kind: str, due: dt.date, animal: Animal, message: str) -> None:
+        result.append(
+            TaskItem(
+                kind=kind,
+                due_date=due,
+                overdue=due < as_of,
+                animal=AnimalShort.model_validate(animal),
+                group_name=_group_name(animal),
+                message=message,
+            )
+        )
+
+    for animal in load_animals(db, in_herd_only=True):
+        if animal.sex != Sex.female:
+            continue
+        insemination = herd_logic.current_insemination(animal)
+        if insemination and insemination.ultrasound_result is None:
+            due = insemination.date + dt.timedelta(days=herd_logic.PREGNANCY_CHECK_AFTER_DAYS)
+            if due <= horizon:
+                add("pregnancy_check", due, animal, f"УЗИ после осеменения {insemination.date:%d.%m.%Y}")
+
+        expected = herd_logic.expected_calving_date(animal)
+        if expected is None or expected < as_of - dt.timedelta(days=14):
+            continue
+        dry_off = expected - dt.timedelta(days=herd_logic.DRY_PERIOD_DAYS)
+        in_dry_group = "сухост" in (_group_name(animal) or "").lower()
+        if not in_dry_group and dry_off <= horizon:
+            add("dry_off", dry_off, animal, f"Запуск в сухостой, отёл ожидается {expected:%d.%m.%Y}")
+        if expected <= horizon:
+            add("expected_calving", expected, animal, "Ожидаемый отёл: перевести в родильное отделение")
+
+    result.sort(key=lambda t: (t.due_date, t.animal.inv_number))
+    return result

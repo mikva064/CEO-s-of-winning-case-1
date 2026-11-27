@@ -1,0 +1,27 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Настройки приложения. Читаются из переменных окружения или файла .env."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # SQLite для локальной разработки, PostgreSQL для пилота:
+    # postgresql+psycopg://user:password@host:5432/passport
+    database_url: str = "sqlite:///./passport.db"
+
+    # Для пилота обязательно задать свой длинный случайный ключ в .env
+    jwt_secret: str = "dev-only-secret-change-me-before-pilot-0000"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 12 * 60
+
+    cors_origins: list[str] = ["http://localhost:5173", "http://localhost:3000"]
+
+    # Группа, в которую попадает телёнок, зарегистрированный вместе с отёлом
+    calves_group_name: str = "Телята до 3 мес"
+
+    # Пароль демо-пользователей, которых создаёт `python -m app.seed`.
+    demo_password: str = "demo1234"
+
+
+settings = Settings()
