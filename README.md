@@ -6,6 +6,8 @@
 
 ## Что уже работает
 
+- **Интерфейс** (React): вход по ролям, задачи на сегодня у каждой роли, поиск, паспорт с лентой событий,
+  быстрый ввод с телефона, картина по стаду с графиками удоя и соматики, отчёт о переносе данных, журнал.
 - **Паспорт животного**: происхождение (мать, отец-бык), осеменения и УЗИ, отёлы, лактации
   с оценкой удоя за 305 дней, лечение, вакцинации и исследования, перемещения, выбытие,
   общая лента событий и журнал «кто, когда, что внёс».
@@ -45,6 +47,20 @@ copy .env.example .env
 .\.venv\Scripts\python.exe -m app.importer "Кейс 1. Набор данных.xlsx" --reset   # или настоящие
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
+
+Интерфейс (в другом окне терминала):
+
+```powershell
+cd frontend
+npm install
+Set-Content .env.local "VITE_API_URL=/" -Encoding utf8
+npm run dev                                                      # http://localhost:5173
+```
+
+Вход: `operator`, `zootech`, `vet`, `manager`, `admin`, пароль из `DEMO_PASSWORD`. Запуск с телефона и
+автономный режим без сервера — в [frontend/README.md](frontend/README.md), сценарий показа — в
+[frontend/DEMO.md](frontend/DEMO.md). Для демо на исторической выгрузке закрепите дату отчётов
+в `backend/.env`: `AS_OF_DATE=2026-10-31`.
 
 API и документация: http://localhost:8000/docs. Подробности, список эндпоинтов и описание
 импорта — в [backend/README.md](backend/README.md).

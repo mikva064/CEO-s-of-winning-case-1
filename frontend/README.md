@@ -12,6 +12,16 @@ npm install
 echo VITE_API_URL=http://localhost:8000 > .env.local
 npm run dev            # http://localhost:5173 (и адрес в локальной сети, чтобы открыть с телефона)
 ```
+Вместо полного адреса можно указать `VITE_API_URL=/`: тогда dev-сервер сам передаёт запросы `/api` и `/verify`
+бэкенду на `localhost:8000` (адрес меняется переменной `BACKEND_URL`). Так с телефона нужен только порт 5173
+и не важен IP ноутбука.
+
+**С телефона.** Телефон и ноутбук в одной Wi-Fi сети (или телефон подключён к точке доступа ноутбука).
+Откройте адрес из строки `Network:` после `npm run dev`. В Windows разрешите входящие подключения к порту 5173
+(PowerShell от администратора):
+`New-NetFirewallRule -DisplayName "Паспорт КРС (демо)" -Direction Inbound -Protocol TCP -LocalPort 5173,8000 -RemoteAddress LocalSubnet -Action Allow`.
+Чтобы QR из PDF открывался с телефона, в `backend/.env` укажите `PUBLIC_BASE_URL=http://<IP ноутбука>:5173`.
+
 Демо-логины: `operator`, `zootech`, `vet`, `manager`, `admin`, пароль из `DEMO_PASSWORD` бэкенда.
 Чтобы пароль подставлялся сам, добавьте в `.env.local` строку `VITE_DEMO_PASSWORD=...`.
 

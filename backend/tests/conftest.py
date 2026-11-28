@@ -6,6 +6,14 @@ os.environ["DEMO_PASSWORD"] = "test-password"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.config import Settings, settings  # noqa: E402
+
+# Тесты не зависят от локального backend/.env (AS_OF_DATE, PUBLIC_BASE_URL и т. п.):
+# всё, что не задано выше через окружение, возвращаем к значениям по умолчанию.
+for _name, _field in Settings.model_fields.items():
+    if _name.upper() not in os.environ:
+        setattr(settings, _name, _field.get_default(call_default_factory=True))
+
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.seed import Seeder  # noqa: E402

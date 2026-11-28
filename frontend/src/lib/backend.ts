@@ -5,7 +5,9 @@
 import type { AnimalDetail, AnimalEvent, AnimalSummary, Bull, GroupStat, HerdStats, NewEvent, Role, Warning } from './types'
 import { daysBetween, fmtDate } from './format'
 
-export const API = ((import.meta.env.VITE_API_URL as string | undefined) || '').replace(/\/$/, '')
+const RAW_API = (import.meta.env.VITE_API_URL as string | undefined) || ''
+// «/» — бэкенд на том же адресе, что и страница (через прокси dev-сервера или nginx)
+export const API = RAW_API === '/' ? window.location.origin : RAW_API.replace(/\/$/, '')
 
 // ------------------------------------------------------------------ сессия
 const SESSION_KEY = 'kp.session'
