@@ -53,7 +53,7 @@ export default function Layout() {
           <div className="hidden lg:block flex-1 max-w-sm ml-auto"><SearchBox /></div>
           <div className="ml-auto lg:ml-0 flex items-center gap-3">
             <LangSwitch />
-            <div className="text-right leading-tight">
+            <div className="text-right leading-tight hidden sm:block">
               <div className="text-sm font-semibold">{session.name}</div>
               <div className="text-[11px] text-sky-600 font-semibold uppercase tracking-wide">{role.label}</div>
             </div>
