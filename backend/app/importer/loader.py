@@ -18,12 +18,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from sqlalchemy import func, insert, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
 
 from app.importer import normalize as N
 from app.importer.excel import SHEETS, Row, read_workbook
 from app.importer.report import ImportReport
+from app.i18n import t
 from app.models import (
     DISPOSAL_STATUS,
     Animal,
@@ -50,6 +51,14 @@ HOSPITAL_GROUP = "Госпиталь"
 # по ним можно отличить корову среди тёзок
 POSTPARTUM_DIAGNOSES = ("послед", "эндометрит", "парез", "гипокальциеми", "кетоз")
 POSTPARTUM_DAYS = 45
+
+
+class ImportFailed(RuntimeError):
+    """Файл не подходит для импорта (нет «Реестра», нет обязательных колонок). База не тронута."""
+
+    def __init__(self, report: ImportReport):
+        super().__init__(t("import.failed"))
+        self.report = report
 
 
 class ImportConflict(RuntimeError):
@@ -452,7 +461,15 @@ class Importer:
             raw_mother, raw_father, row_number = raw
             if not N.is_blank(raw_mother):
                 mother = self._resolve_mother(raw_mother, animal)
-                if mother is None:
+                later = self._mother_arrived_later(raw_mother, animal) if mother is None else None
+                if later is not None:
+                    # Номер есть, но корова с ним появилась на комплексе после рождения дочери
+                    self.report.problem(
+                        "Мать поступила на комплекс позже рождения дочери", self._title(sheet), row_number,
+                        f"инв. № {animal.inv_number} рождена {animal.birth_date:%d.%m.%Y}, "
+                        f"мать «{raw_mother}» поступила {later:%d.%m.%Y}",
+                    )
+                elif mother is None:
                     self.report.problem("Мать не найдена", self._title(sheet), row_number,
                                         f"инв. № {animal.inv_number}: мать «{raw_mother}»")
                 else:
@@ -485,6 +502,14 @@ class Importer:
         if mother is None or mother is child or mother.sex != Sex.female:
             return None
         return mother
+
+    def _mother_arrived_later(self, raw, child: Animal) -> dt.date | None:
+        """Дата поступления «матери», если номер указан верно, но она пришла уже после рождения дочери."""
+        if child.birth_date is None or (isinstance(raw, str) and not raw.strip().isdigit()):
+            return None
+        holders = self.index.by_inv.get(N.parse_int(raw), [])
+        starts = [h.start for h in holders if h.start and h.start > child.birth_date and h.animal.sex == Sex.female]
+        return min(starts) if starts else None
 
     def flush_animals(self) -> None:
         self.db.flush()
@@ -726,25 +751,51 @@ class Importer:
         self.load_movements()
 
 
+# Порядок важен для внешних ключей. Пользователи сохраняются.
+HERD_TABLES = [AuditLog, MilkTest, Treatment, VetEvent, Movement, Disposal, Calving, Insemination]
+
+
+def clear_herd(db: Session, *, commit: bool = True) -> None:
+    """Удалить животных, журналы, группы и быков (пользователи остаются)."""
+    for model in HERD_TABLES:
+        db.execute(delete(model))
+    db.execute(Animal.__table__.update().values(mother_id=None))
+    db.execute(delete(Animal))
+    db.execute(delete(HerdGroup))
+    db.execute(delete(Bull))
+    if commit:
+        db.commit()
+
+
 def run_import(
     db: Session,
     source: str | Path | bytes | BinaryIO,
     *,
     user: User | None = None,
     dry_run: bool = False,
+    replace: bool = False,
 ) -> ImportReport:
-    """Импорт книги Excel в пустую базу. При dry_run всё откатывается, возвращается только отчёт."""
-    if db.scalar(select(func.count(Animal.id))):
-        raise ImportConflict("В базе уже есть животные. Импорт выполняется в пустую базу (см. --reset).")
+    """Импорт книги Excel.
 
+    Сначала проверяется сам файл — пока он не прочитан, база не меняется. Если в базе уже есть данные,
+    загрузка возможна только с replace=True: старые данные удаляются в той же транзакции, что и загружаются
+    новые, поэтому при любой ошибке база остаётся прежней. Пробный прогон (dry_run) работает и на
+    непустой базе: всё выполняется и откатывается, возвращается только отчёт.
+    """
     report = ImportReport()
-    sheets, errors = read_workbook(source)
+    sheets, errors = read_workbook(source)  # WorkbookError — не Excel или повреждённый файл
     report.errors.extend(errors)
     if not sheets.get("registry"):
-        report.errors.append("Без листа «Реестр» импорт невозможен")
-        return report
+        report.errors.append(t("import.no_registry"))
+        raise ImportFailed(report)
+
+    has_data = bool(db.scalar(select(func.count(Animal.id))))
+    if has_data and not (dry_run or replace):
+        raise ImportConflict(t("import.not_empty"))
 
     try:
+        if has_data:
+            clear_herd(db, commit=False)
         Importer(db, sheets, report).run()
         if dry_run:
             db.rollback()

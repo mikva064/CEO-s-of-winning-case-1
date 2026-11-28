@@ -11,6 +11,8 @@ from typing import BinaryIO
 
 import openpyxl
 
+from app.i18n import t
+
 
 def _key(text) -> str:
     return re.sub(r"[\s.,()%№/]+", "", str(text).lower().replace("ё", "е"))
@@ -112,7 +114,7 @@ def read_workbook(source: str | Path | bytes | BinaryIO) -> tuple[dict[str, list
     try:
         workbook = openpyxl.load_workbook(source, read_only=True, data_only=True)
     except Exception as exc:  # повреждённый файл или не Excel
-        raise WorkbookError(f"Не удалось открыть файл Excel: {exc}") from exc
+        raise WorkbookError(t("import.bad_file", error=exc)) from exc
 
     by_title = {_key(ws.title): ws for ws in workbook.worksheets}
     result: dict[str, list[Row]] = {}
@@ -121,7 +123,7 @@ def read_workbook(source: str | Path | bytes | BinaryIO) -> tuple[dict[str, list
     for sheet_key, spec in SHEETS.items():
         ws = by_title.get(_key(spec.title))
         if ws is None:
-            errors.append(f"Нет листа «{spec.title}»")
+            errors.append(t("import.no_sheet", sheet=spec.title))
             result[sheet_key] = []
             continue
 
@@ -136,7 +138,7 @@ def read_workbook(source: str | Path | bytes | BinaryIO) -> tuple[dict[str, list
                     break
         missing = [spec.columns[f][0] for f in spec.required if f not in columns]
         if missing:
-            errors.append(f"Лист «{spec.title}»: нет колонок {', '.join(missing)}")
+            errors.append(t("import.no_columns", sheet=spec.title, columns=", ".join(missing)))
             result[sheet_key] = []
             continue
 

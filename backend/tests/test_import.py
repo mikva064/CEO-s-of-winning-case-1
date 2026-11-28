@@ -175,10 +175,11 @@ def test_import_only_into_empty_base(db):
 
 
 def test_import_api(client, login):
-    # client засеян демо-данными → импорт отказывает; после очистки — загружает
+    # client засеян демо-данными → загрузка без замены отказывает; после очистки — загружает
     files = {"file": ("data.xlsx", make_workbook(), "application/octet-stream")}
-    response = client.post("/api/import/excel", files=files, headers=login("admin"))
+    response = client.post("/api/import/excel", params={"dry_run": False}, files=files, headers=login("admin"))
     assert response.status_code == 409
+    assert "replace=true" in response.json()["detail"]
 
     assert client.post("/api/import/excel", files=files, headers=login("zootech")).status_code == 403
 
@@ -196,3 +197,104 @@ def test_import_api(client, login):
     last = client.get("/api/import/last", headers=login("admin")).json()
     assert last["restored_animals"] == 1
     assert client.get("/api/herd/summary", headers=login("manager")).json()["total_in_herd"] == 3
+
+
+# ---------- Защита данных при замене ----------
+
+
+def broken_workbook() -> bytes:
+    """Нет колонки «Пол» в реестре — файл не подходит."""
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "Реестр"
+    sheet.append(("Инв. №", "ИНЖ", "Кличка"))
+    sheet.append((5001, "KZT500000001", "Новая"))
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def count_animals(db) -> int:
+    return len(db.scalars(select(Animal)).all())
+
+
+def test_broken_file_never_clears_existing_data(db):
+    from app.importer.loader import ImportFailed
+
+    run_import(db, make_workbook())
+    before = count_animals(db)
+    with pytest.raises(ImportFailed) as failed:
+        run_import(db, broken_workbook(), replace=True)
+    assert any("Пол" in e for e in failed.value.report.errors)
+    db.expire_all()
+    assert count_animals(db) == before
+
+
+def test_replace_is_atomic_when_loading_fails(db, monkeypatch):
+    from app.importer import loader
+
+    run_import(db, make_workbook())
+    before = count_animals(db)
+
+    def boom(self):
+        raise RuntimeError("сбой посреди загрузки")
+
+    monkeypatch.setattr(loader.Importer, "run", boom)
+    with pytest.raises(RuntimeError):
+        run_import(db, make_workbook(), replace=True)
+    db.expire_all()
+    assert count_animals(db) == before
+
+
+def test_replace_swaps_data(db):
+    run_import(db, make_workbook())
+    run_import(db, make_workbook(), replace=True)
+    assert count_animals(db) == 5  # не задвоилось: старые записи заменены
+
+
+def test_dry_run_on_filled_base_keeps_data(db):
+    run_import(db, make_workbook())
+    before = count_animals(db)
+    report = run_import(db, make_workbook(), dry_run=True)
+    assert report.stats("Реестр").imported == 4
+    db.expire_all()
+    assert count_animals(db) == before
+
+
+def test_cli_reset_with_broken_file_keeps_data(db, monkeypatch, capsys):
+    from pathlib import Path
+
+    from app.importer.__main__ import main
+
+    run_import(db, make_workbook())
+    before = count_animals(db)
+    path = Path(__file__).with_name("_broken_import.xlsx")
+    path.write_bytes(broken_workbook())
+    monkeypatch.setattr("sys.argv", ["importer", str(path), "--reset"])
+    try:
+        assert main() == 1
+    finally:
+        path.unlink(missing_ok=True)
+    assert "Импорт не выполнен" in capsys.readouterr().err
+    db.expire_all()
+    assert count_animals(db) == before
+
+
+def test_api_rejects_unusable_files(client, login):
+    admin = login("admin")
+    broken = {"file": ("broken.xlsx", broken_workbook(), "application/octet-stream")}
+    response = client.post("/api/import/excel", files=broken, headers=admin)
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert "База не изменена" in detail["message"]
+    assert "Лист «Реестр»: нет колонок Пол" in detail["errors"]
+
+    kk = client.post("/api/import/excel?lang=kk", files=broken, headers=admin).json()["detail"]
+    assert "База өзгертілмеді" in kk["message"]
+
+    text = {"file": ("ne_excel.xlsx", "это не Excel".encode(), "application/octet-stream")}
+    response = client.post("/api/import/excel?lang=kk", files=text, headers=admin)
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith("Excel файлын ашу мүмкін болмады")
+    # демо-стадо на месте
+    assert client.get("/api/herd/summary", headers=login("manager")).json()["total_in_herd"] > 0
