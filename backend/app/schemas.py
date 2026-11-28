@@ -1,11 +1,21 @@
 """Схемы запросов и ответов API (Pydantic)."""
 
 import datetime as dt
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, create_model
 
 from app.models import AnimalStatus, DisposalKind, Role, Sex, UltrasoundResult
+
+
+def as_utc(value: dt.datetime | None) -> dt.datetime | None:
+    """SQLite отдаёт время без пояса (это UTC). В ответе API время всегда с поясом."""
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=dt.UTC)
+    return value
+
+
+UtcDateTime = Annotated[dt.datetime, AfterValidator(as_utc)]
 
 
 class ORM(BaseModel):
@@ -279,7 +289,7 @@ class DisposalOut(DisposalIn, ORM):
 
 class AuditOut(ORM):
     id: int
-    created_at: dt.datetime
+    created_at: UtcDateTime
     user_name: str | None
     user_role: str | None
     action: str
@@ -417,6 +427,26 @@ class HerdSummary(BaseModel):
     incomplete_animals: int
     issues_by_code: dict[str, int]
     under_milk_withdrawal: int
+
+
+class MilkTrendMonth(BaseModel):
+    month: str = Field(description="Месяц, ГГГГ-ММ")
+    tests: int = Field(description="Контрольных доек за месяц")
+    cows: int = Field(description="Разных коров с контрольной дойкой")
+    avg_milk_kg: float | None = Field(description="Средний суточный удой, кг (без записей 0 кг)")
+    avg_fat_pct: float | None
+    avg_protein_pct: float | None
+    lab_tests: int = Field(description="Проб с результатом лаборатории (SCC)")
+    avg_scc: float | None = Field(description="Средняя соматика, тыс./мл")
+    high_scc_share: float | None = Field(description="Доля проб с SCC выше 200 тыс./мл, %")
+
+
+class MilkTrend(BaseModel):
+    as_of: dt.date
+    scc_threshold: int
+    months: list[MilkTrendMonth]
+    months_without_lab: list[str] = Field(description="Месяцы с дойками, но без результатов лаборатории")
+    months_without_tests: list[str] = Field(description="Месяцы без единой контрольной дойки")
 
 
 class IncompleteItem(BaseModel):

@@ -1,10 +1,13 @@
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy.exc import IntegrityError
 
 from app import i18n
+from app.i18n import t
 from app import models  # noqa: F401  (регистрирует таблицы в metadata)
 from app.config import settings
 from app.db import Base, engine
@@ -24,6 +27,32 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+logger = logging.getLogger("app")
+
+
+def _is_unique_violation(exc: IntegrityError) -> bool:
+    # PostgreSQL: SQLSTATE 23505; SQLite: «UNIQUE constraint failed»
+    return getattr(exc.orig, "sqlstate", None) == "23505" or "unique" in str(exc.orig).lower()
+
+
+@app.exception_handler(IntegrityError)
+async def integrity_error(_request: Request, exc: IntegrityError):
+    """Повторная запись (та же корова и дата) — это ошибка пользователя, а не сервера: отвечаем 409."""
+    key = "err.duplicate_record" if _is_unique_violation(exc) else "err.conflict"
+    return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": t(key)})
+
+
+# Регистрируется раньше CORS, поэтому оказывается внутри него: даже при непредвиденной
+# ошибке ответ 500 уходит с CORS-заголовками, и браузер видит текст, а не «CORS error».
+@app.middleware("http")
+async def unexpected_errors(request: Request, call_next):
+    try:
+        return await call_next(request)
+    except Exception:
+        logger.exception("Необработанная ошибка: %s %s", request.method, request.url.path)
+        return JSONResponse(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, content={"detail": t("err.internal")})
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -65,7 +94,7 @@ app.include_router(public.page_router)
 
 @app.get("/", include_in_schema=False)
 def root():
-    # Пока нет фронтенда, главная страница ведёт в документацию API
+    # Интерфейс — отдельное приложение (frontend/), на адресе API открываем документацию
     return RedirectResponse("/docs")
 
 

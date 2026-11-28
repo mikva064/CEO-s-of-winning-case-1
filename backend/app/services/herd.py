@@ -6,13 +6,15 @@ from collections import Counter, defaultdict
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import Animal, AnimalStatus, Sex
+from app.models import Animal, AnimalStatus, MilkTest, Sex
 from app.schemas import (
     AnimalShort,
     GroupSummary,
     HerdSummary,
     IncompleteItem,
     IncompletePage,
+    MilkTrend,
+    MilkTrendMonth,
     TaskItem,
     WithdrawalItem,
 )
@@ -26,6 +28,8 @@ HERD_LOAD = (
     selectinload(Animal.calvings),
     selectinload(Animal.milk_tests),
     selectinload(Animal.treatments),
+    selectinload(Animal.vet_events),
+    selectinload(Animal.movements),
     selectinload(Animal.disposal),
 )
 
@@ -192,3 +196,58 @@ def tasks(db: Session, as_of: dt.date, horizon_days: int) -> list[TaskItem]:
 
     result.sort(key=lambda t: (t.due_date, t.animal.inv_number))
     return result
+
+
+SCC_HIGH_SHARE_THRESHOLD = 200  # тыс./мл — выше этого проба считается признаком субклинического мастита
+
+
+def _mean(values: list[float], digits: int) -> float | None:
+    return round(sum(values) / len(values), digits) if values else None
+
+
+def milk_trend(db: Session, as_of: dt.date, months: int | None = None) -> MilkTrend:
+    """Средний удой и качество молока по месяцам — по всем контрольным дойкам стада.
+
+    Считается в Python, а не группировкой в SQL: так одинаково работает в SQLite и PostgreSQL,
+    а 20–50 тыс. строк контрольных доек читаются за доли секунды.
+    """
+    rows = db.execute(
+        select(MilkTest.date, MilkTest.animal_id, MilkTest.milk_kg, MilkTest.fat_pct, MilkTest.protein_pct, MilkTest.scc_thousand)
+        .where(MilkTest.date <= as_of)
+    ).all()
+    by_month: dict[str, list] = defaultdict(list)
+    for row in rows:
+        by_month[f"{row.date:%Y-%m}"].append(row)
+
+    result: list[MilkTrendMonth] = []
+    if by_month:
+        first, last = min(by_month), max(by_month)
+        year, month = int(first[:4]), int(first[5:])
+        while f"{year:04d}-{month:02d}" <= last:
+            key = f"{year:04d}-{month:02d}"
+            items = by_month.get(key, [])
+            milk = [r.milk_kg for r in items if r.milk_kg is not None and r.milk_kg > 0]
+            scc = [r.scc_thousand for r in items if r.scc_thousand is not None]
+            result.append(
+                MilkTrendMonth(
+                    month=key,
+                    tests=len(items),
+                    cows=len({r.animal_id for r in items}),
+                    avg_milk_kg=_mean(milk, 1),
+                    avg_fat_pct=_mean([r.fat_pct for r in items if r.fat_pct], 2),
+                    avg_protein_pct=_mean([r.protein_pct for r in items if r.protein_pct], 2),
+                    lab_tests=len(scc),
+                    avg_scc=_mean(scc, 0),
+                    high_scc_share=round(100 * sum(v > SCC_HIGH_SHARE_THRESHOLD for v in scc) / len(scc), 1) if scc else None,
+                )
+            )
+            year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    if months:
+        result = result[-months:]
+    return MilkTrend(
+        as_of=as_of,
+        scc_threshold=SCC_HIGH_SHARE_THRESHOLD,
+        months=result,
+        months_without_lab=[m.month for m in result if m.tests and not m.lab_tests],
+        months_without_tests=[m.month for m in result if not m.tests],
+    )

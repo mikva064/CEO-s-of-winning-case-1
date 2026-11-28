@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from app.schemas import HerdSummary, IncompletePage, TaskItem, WithdrawalItem
+from app.schemas import HerdSummary, IncompletePage, MilkTrend, TaskItem, WithdrawalItem
 from app.security import CurrentUser, DbSession
 from app.services import herd as herd_service
 from app.services.herd_logic import data_as_of
@@ -60,3 +60,13 @@ def tasks(
     horizon_days: Annotated[int, Query(ge=0, le=90)] = 14,
 ):
     return herd_service.tasks(db, as_of or data_as_of(db), horizon_days)
+
+
+@router.get("/milk-trend", response_model=MilkTrend, summary="Удой и соматика по месяцам")
+def milk_trend(
+    db: DbSession,
+    _user: CurrentUser,
+    as_of: AsOf = None,
+    months: Annotated[int | None, Query(ge=1, le=240, description="Только последние N месяцев")] = None,
+):
+    return herd_service.milk_trend(db, as_of or data_as_of(db), months)

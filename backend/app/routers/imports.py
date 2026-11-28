@@ -5,9 +5,10 @@ from sqlalchemy import select
 
 from app.importer.excel import WorkbookError
 from app.importer.loader import ImportConflict, run_import
-from app.models import AuditLog, User
+from app.models import AuditLog, Role, User
 from app.security import DbSession, require_roles
 from app.i18n import t
+from app.schemas import as_utc
 
 router = APIRouter(prefix="/import", tags=["Перенос данных"])
 
@@ -33,11 +34,11 @@ async def import_excel(
     return {"dry_run": dry_run, **report.as_dict()}
 
 
-@router.get("/last", summary="Отчёт о последнем импорте")
-def last_import(db: DbSession, _user: User = Depends(require_roles())):
+@router.get("/last", summary="Отчёт о последнем импорте (руководитель, администратор)")
+def last_import(db: DbSession, _user: User = Depends(require_roles(Role.manager))):
     entry = db.scalars(
         select(AuditLog).where(AuditLog.entity == "import").order_by(AuditLog.id.desc()).limit(1)
     ).first()
     if entry is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, t("err.no_import_yet"))
-    return {"imported_at": entry.created_at, "user_name": entry.user_name, **entry.changes}
+    return {"imported_at": as_utc(entry.created_at), "user_name": entry.user_name, **entry.changes}

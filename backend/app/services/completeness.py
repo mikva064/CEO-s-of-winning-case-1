@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Animal, AnimalStatus, Insemination, MilkTest, Sex
+from app.models import Animal, AnimalStatus, Insemination, MilkTest, Sex, VetEvent
 from app.schemas import Issue
 from app.services.herd_logic import DRY_PERIOD_DAYS, expected_calving_date
 from app.i18n import t
@@ -21,7 +21,8 @@ INSEMINATION_WINDOW = (255, 300)  # за сколько дней до отёла
 ISSUE_CODES = (
     "no_inzh", "no_birth_date", "no_mother", "no_father", "no_origin_number", "no_group",
     "status_without_disposal", "disposal_but_in_herd", "calving_without_insemination",
-    "calf_weight_missing", "pregnancy_result_missing", "milk_test_gap",
+    "calf_weight_missing", "pregnancy_result_missing", "milk_test_gap", "positive_test",
+    "duplicate_record",
 )
 
 
@@ -157,6 +158,67 @@ def _milk_gap_issues(animal: Animal, as_of: dt.date, window: DataWindow) -> list
     return [_issue("milk_test_gap", "warning", labels)]
 
 
+def _is_positive(result: str | None) -> bool:
+    value = (result or "").strip().lower()
+    return value.startswith(("полож", "оң")) or value in {"+", "pos", "positive"}
+
+
+def _positive_test_issues(animal: Animal) -> list[Issue]:
+    """Положительный результат исследования, а животное всё ещё в стаде.
+
+    Лейкоз, туберкулёз и бруцеллёз не проходят сами, поэтому «положительно, а через год
+    отрицательно» — не выздоровление, а повод перепроверить: ошибка записи или пробы.
+    """
+    if animal.status != AnimalStatus.in_herd:
+        return []
+    by_test: dict[str, list[VetEvent]] = {}
+    for event in sorted(animal.vet_events, key=lambda e: e.date):
+        if event.result:
+            by_test.setdefault(event.event.strip().lower(), []).append(event)
+    details = []
+    for events in by_test.values():
+        positive = [e for e in events if _is_positive(e.result)]
+        if not positive:
+            continue
+        last = positive[-1]
+        text = f"{last.event} {last.date:%d.%m.%Y}"
+        if any(e.date > last.date for e in events):
+            text += f" ({t('issue.detail.later_negative')})"
+        details.append(text)
+    return [_issue("positive_test", "error", ", ".join(details))] if details else []
+
+
+def _duplicate_issues(animal: Animal) -> list[Issue]:
+    """Одна и та же запись внесена дважды (часто при переносе из бумажных журналов)."""
+    found: list[tuple[dt.date, str]] = []
+
+    def check(items, key, describe):
+        seen: set = set()
+        for item in sorted(items, key=lambda i: i.date):
+            k = key(item)
+            if k in seen:
+                found.append((item.date, describe(item)))
+            seen.add(k)
+
+    day = lambda d: f"{d:%d.%m.%Y}"  # noqa: E731
+    check(animal.calvings, lambda c: c.date, lambda c: t("issue.detail.calving", date=day(c.date)))
+    check(
+        animal.treatments,
+        lambda tr: (tr.date, tr.diagnosis.strip().lower(), (tr.drug or "").strip().lower()),
+        lambda tr: t("issue.detail.treatment", date=day(tr.date)),
+    )
+    check(animal.vet_events, lambda e: (e.date, e.event.strip().lower()), lambda e: f"{e.event} {day(e.date)}")
+    check(
+        animal.movements,
+        lambda m: (m.date, m.to_group_id),
+        lambda m: t("issue.detail.movement", date=day(m.date)),
+    )
+    if not found:
+        return []
+    found.sort()
+    return [_issue("duplicate_record", "warning", ", ".join(text for _, text in found))]
+
+
 def find_issues(animal: Animal, as_of: dt.date, window: DataWindow) -> list[Issue]:
     issues: list[Issue] = []
     if not animal.inzh:
@@ -165,6 +227,8 @@ def find_issues(animal: Animal, as_of: dt.date, window: DataWindow) -> list[Issu
         issues.append(_issue("no_birth_date", "warning"))
     issues += _origin_issues(animal)
     issues += _status_issues(animal)
+    issues += _positive_test_issues(animal)
+    issues += _duplicate_issues(animal)
     if animal.sex == Sex.female:
         issues += _calving_issues(animal, window)
         issues += _pregnancy_check_issues(animal, as_of)

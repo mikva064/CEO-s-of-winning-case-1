@@ -1,3 +1,5 @@
+import datetime as dt
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +18,11 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 12 * 60
 
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:3000"]
+
+    # «Сегодня» для отчётов и задач. Пусто — последняя дата событий в базе (не позже реальной даты).
+    # Для демо на исторической выгрузке можно закрепить дату (AS_OF_DATE=2026-10-31), чтобы новая
+    # запись не сдвигала все отчёты. На пилоте оставить пустым.
+    as_of_date: dt.date | None = None
 
     # Группа, в которую попадает телёнок, зарегистрированный вместе с отёлом
     calves_group_name: str = "Телята до 3 мес"

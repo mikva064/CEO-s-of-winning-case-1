@@ -10,6 +10,7 @@ from statistics import mean
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models import (
     Animal,
     AnimalStatus,
@@ -33,7 +34,10 @@ def data_as_of(db: Session) -> dt.date:
 
     Для исторической выгрузки «сегодня» дало бы ложные пропуски,
     поэтому по умолчанию отчёты строятся на последнюю известную дату.
+    Дату можно закрепить настройкой AS_OF_DATE (для демо).
     """
+    if settings.as_of_date is not None:
+        return settings.as_of_date
     latest = [
         db.scalar(select(func.max(model.date)))
         for model in (MilkTest, Insemination, Calving, Treatment, Movement)

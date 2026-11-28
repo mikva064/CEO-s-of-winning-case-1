@@ -104,6 +104,7 @@ docker compose exec backend python -m app.seed   # демо-данные, по �
 | --- | --- |
 | `PUBLIC_BASE_URL` | адрес для ссылки в QR. Чтобы проверять с телефона, укажите адрес сервера в сети фермы, например `http://192.168.1.10:8000` |
 | `FARM_NAME` | название хозяйства в шапке документа |
+| `AS_OF_DATE` | «сегодня» для отчётов и задач, например `2026-10-31`. Пусто — последняя дата событий в базе. Для демо на исторической выгрузке, чтобы новая запись не сдвигала отчёты; на пилоте не задавать |
 | `PDF_FONT_PATH`, `PDF_FONT_BOLD_PATH` | свой TTF-шрифт с кириллицей. Без них ищутся DejaVu Sans, Arial, Liberation Sans (в Docker DejaVu ставится автоматически) |
 
 ## Подбор быка без близкородственного спаривания
@@ -259,16 +260,22 @@ app/
 | `GET /api/herd/incomplete?code=` | список животных с замечаниями |
 | `GET /api/herd/milk-withdrawal` | «молоко не сдавать» — коровы в сроке ожидания после лечения |
 | `GET /api/herd/tasks?horizon_days=14` | задачи: УЗИ, запуск в сухостой, ожидаемые отёлы |
+| `GET /api/herd/milk-trend?months=` | удой, жир, белок и соматика по месяцам; месяцы без лаборатории и без доек |
 | `GET /api/analytics/overview`, `/reproduction`, `/repeat-breeders`, `/mastitis-risk` | аналитика (см. раздел выше) |
 | `GET /api/breeding/animals/{id}/bulls`, `/plan`, `/inbreeding` | подбор быка без родства (см. раздел выше) |
 | `GET /api/groups`, `GET /api/bulls` | справочники |
 | `GET /api/audit?animal_id=` | журнал изменений (руководитель, админ) |
 | `POST /api/import/excel?dry_run=` | загрузка книги Excel (админ) → отчёт |
-| `GET /api/import/last` | отчёт последнего импорта (админ) |
+| `GET /api/import/last` | отчёт последнего импорта (руководитель, админ) |
 
 Коды замечаний неполной истории: `no_inzh`, `no_birth_date`, `no_mother`, `no_father`,
 `no_origin_number`, `no_group`, `status_without_disposal`, `disposal_but_in_herd`,
-`calving_without_insemination`, `calf_weight_missing`, `pregnancy_result_missing`, `milk_test_gap`.
+`calving_without_insemination`, `calf_weight_missing`, `pregnancy_result_missing`, `milk_test_gap`,
+`positive_test` (положительный лейкоз, туберкулёз, бруцеллёз у животного в стаде; «позже отрицательно» —
+повод перепроверить), `duplicate_record` (отёл, лечение, ветмероприятие или перевод внесены дважды).
+
+Повторная запись в журнал с уникальным ключом (вторая контрольная дойка коровы на ту же дату) получает
+`409` с текстом ошибки. Время (`created_at`) отдаётся в UTC с часовым поясом.
 
 ## Что дальше
 
