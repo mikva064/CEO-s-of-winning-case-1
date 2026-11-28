@@ -7,6 +7,7 @@ from app.importer.excel import WorkbookError
 from app.importer.loader import ImportConflict, run_import
 from app.models import AuditLog, User
 from app.security import DbSession, require_roles
+from app.i18n import t
 
 router = APIRouter(prefix="/import", tags=["Перенос данных"])
 
@@ -22,7 +23,7 @@ async def import_excel(
 ):
     content = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Файл больше 30 МБ")
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, t("err.file_too_large", mb=30))
     try:
         report = run_import(db, content, user=user, dry_run=dry_run)
     except ImportConflict as exc:
@@ -38,5 +39,5 @@ def last_import(db: DbSession, _user: User = Depends(require_roles())):
         select(AuditLog).where(AuditLog.entity == "import").order_by(AuditLog.id.desc()).limit(1)
     ).first()
     if entry is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Импорт ещё не выполнялся")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, t("err.no_import_yet"))
     return {"imported_at": entry.created_at, "user_name": entry.user_name, **entry.changes}

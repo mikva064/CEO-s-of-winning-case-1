@@ -462,7 +462,8 @@ class Insight(BaseModel):
 
 
 class RateRow(BaseModel):
-    value: str
+    key: str = Field(description="Постоянный код строки (heifer, cow_1, uterine…) или имя из данных")
+    value: str = Field(description="Подпись на языке запроса")
     inseminations: int
     checked: int = Field(description="Осеменения с результатом УЗИ")
     pregnant: int
@@ -480,6 +481,12 @@ class Breakdown(BaseModel):
     rows: list[RateRow]
 
 
+class IntervalCount(BaseModel):
+    key: Literal["under_18", "normal", "irregular", "missed", "over_48"]
+    label: str
+    count: int
+
+
 class ReproductionOverall(BaseModel):
     inseminations: int
     checked: int
@@ -493,7 +500,7 @@ class ReproductionOverall(BaseModel):
     days_open_avg: float | None
     days_open_over_150_pct: float | None
     first_service_dim_median: int | None = Field(description="Дней от отёла до первого осеменения, медиана")
-    return_intervals: dict[str, int] = Field(description="Через сколько дней повторяли осеменение")
+    return_intervals: list["IntervalCount"] = Field(description="Через сколько дней повторяли осеменение")
     missed_heat_pct: float | None = Field(description="Доля повторных осеменений через 36–48 дней")
 
 
@@ -622,7 +629,8 @@ class BullAdvice(BaseModel):
 class BreedingPlanItem(BaseModel):
     animal: AnimalShort
     group_name: str | None
-    category: Literal["тёлка", "корова"]
+    category: Literal["heifer", "cow"]
+    category_label: str
     repro_state: str
     recommended: BullOut | None
     recommended_reasons: list[str]
@@ -650,8 +658,9 @@ class InbreedingReport(BaseModel):
     as_of: dt.date
     inseminations: int
     related_inseminations: int
-    related_by_relation: dict[str, int]
+    related_by_relation: dict[str, int] = Field(description="Ключ: father, dam_sire, granddam_sire…")
     related_pregnant_by_relation: dict[str, int]
+    relation_labels: dict[str, str] = Field(description="Подписи ключей на языке запроса")
     inbred_animals: int
     inbred_in_herd: int
     items: list[InbredAnimal]

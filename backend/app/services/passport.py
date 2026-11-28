@@ -5,7 +5,7 @@ import datetime as dt
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import Animal, AuditLog, Calving, Insemination, Movement, UltrasoundResult
+from app.models import Animal, AuditLog, Calving, Insemination, Movement
 from app.schemas import (
     AnimalOut,
     AnimalShort,
@@ -23,6 +23,7 @@ from app.schemas import (
 )
 from app.services import herd_logic
 from app.services.completeness import DataWindow, find_issues
+from app.i18n import t
 
 PASSPORT_LOAD = (
     selectinload(Animal.group),
@@ -40,8 +41,6 @@ PASSPORT_LOAD = (
 
 HISTORY_LIMIT = 50
 
-_DISPOSAL_TITLES = {"sale": "Продажа", "cull": "Выбраковка", "death": "Падёж"}
-_ULTRASOUND_TITLES = {UltrasoundResult.pregnant: "стельная", UltrasoundResult.open: "яловая"}
 
 
 def build_timeline(animal: Animal) -> list[TimelineItem]:
@@ -55,31 +54,32 @@ def build_timeline(animal: Animal) -> list[TimelineItem]:
                 )
             )
 
-    add(animal.birth_date, "birth", "Рождение", animal.origin, animal.id)
+    add(animal.birth_date, "birth", t("tl.birth"), animal.origin, animal.id)
     if animal.arrival_date and animal.arrival_date != animal.birth_date:
-        add(animal.arrival_date, "arrival", "Поступление на комплекс", animal.origin, animal.id)
+        add(animal.arrival_date, "arrival", t("tl.arrival"), animal.origin, animal.id)
 
     for ins in animal.inseminations:
         bull = ins.bull.code if ins.bull else ins.bull_raw
-        add(ins.date, "insemination", "Осеменение", f"бык {bull or '—'}, {ins.technician or ''}".strip(", "), ins.id)
+        details = ", ".join(x for x in (t("tl.bull", bull=bull) if bull else None, ins.technician) if x)
+        add(ins.date, "insemination", t("tl.insemination"), details or None, ins.id)
         if ins.ultrasound_date or ins.ultrasound_result:
-            result = _ULTRASOUND_TITLES.get(ins.ultrasound_result, "результат не внесён")
-            add(ins.ultrasound_date or ins.date, "ultrasound", "УЗИ на стельность", result, ins.id)
+            result = t(f"us.{ins.ultrasound_result.value}") if ins.ultrasound_result else t("us.missing")
+            add(ins.ultrasound_date or ins.date, "ultrasound", t("tl.ultrasound"), result, ins.id)
     for c in animal.calvings:
-        calf = f"телёнок инв. № {c.calf.inv_number}" if c.calf else None
+        calf = t("tl.calf", inv=c.calf.inv_number) if c.calf else None
         details = ", ".join(
-            x for x in (f"лактация {c.lactation_number}" if c.lactation_number else None, c.ease, calf) if x
+            x for x in (t("tl.lactation", n=c.lactation_number) if c.lactation_number else None, c.ease, calf) if x
         )
-        add(c.date, "calving", "Отёл", details or None, c.id)
-    for t in animal.treatments:
-        add(t.date, "treatment", t.diagnosis, t.drug, t.id)
+        add(c.date, "calving", t("tl.calving"), details or None, c.id)
+    for tr in animal.treatments:
+        add(tr.date, "treatment", tr.diagnosis, tr.drug, tr.id)
     for v in animal.vet_events:
         add(v.date, "vet_event", v.event, v.product, v.id)
     for m in animal.movements:
-        add(m.date, "movement", f"Перевод в «{m.to_group.name}»", m.reason, m.id)
+        add(m.date, "movement", t("tl.movement", group=m.to_group.name), m.reason, m.id)
     if animal.disposal:
         d = animal.disposal
-        add(d.date, "disposal", _DISPOSAL_TITLES[d.kind.value], d.reason, d.id)
+        add(d.date, "disposal", t(f"disposal.{d.kind.value}"), d.reason, d.id)
 
     items.sort(key=lambda item: item.date, reverse=True)
     return items

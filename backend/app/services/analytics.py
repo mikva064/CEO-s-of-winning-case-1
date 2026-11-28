@@ -29,6 +29,7 @@ from app.schemas import (
     AnimalShort,
     Breakdown,
     Insight,
+    IntervalCount,
     MastitisEvidence,
     MastitisRiskItem,
     MastitisRiskReport,
@@ -38,6 +39,7 @@ from app.schemas import (
     ReproductionOverall,
     ReproductionReport,
 )
+from app.i18n import count, t, times
 from app.services.herd import load_animals
 
 # ---------- Пороги ----------
@@ -56,24 +58,19 @@ UNDER_TREATMENT_DAYS = 21  # мастит лечили недавно — кор
 REPEAT_CULL_FAILURES = 5
 REPEAT_CULL_DAYS_OPEN = 250
 
-BREAKDOWN_TITLES = {
-    "category": "Тёлки и коровы",
-    "service_number": "Номер осеменения в цикле",
-    "recent_disease": f"Болезнь за {DISEASE_WINDOW_DAYS} дней до осеменения",
-    "days_in_milk": "День после отёла",
-    "technician": "Техник осеменения",
-    "bull": "Бык",
-    "detection_method": "Выявление охоты",
-    "semen": "Семя",
-    "season": "Сезон",
-}
+BREAKDOWN_KEYS = (
+    "category", "service_number", "recent_disease", "days_in_milk",
+    "technician", "bull", "detection_method", "semen", "season",
+)
 
-NO_DISEASE = "не болела"
-UTERINE = "болезни матки, задержание последа"
-METABOLIC = "кетоз и другие болезни обмена"
-MASTITIS = "мастит"
-HOOVES = "копыта и конечности"
-OTHER_DISEASE = "другие болезни"
+UNKNOWN = "unknown"
+
+NO_DISEASE = "none"
+UTERINE = "uterine"
+METABOLIC = "metabolic"
+MASTITIS = "mastitis"
+HOOVES = "hooves"
+OTHER_DISEASE = "other"
 
 _DISEASE_KEYWORDS = (
     (UTERINE, ("эндометрит", "метрит", "послед", "киста", "гинеколог", "вагинит")),
@@ -83,18 +80,17 @@ _DISEASE_KEYWORDS = (
 )
 _DISEASE_PRIORITY = [name for name, _ in _DISEASE_KEYWORDS] + [OTHER_DISEASE]
 
-SEASONS = {12: "зима", 1: "зима", 2: "зима", 3: "весна", 4: "весна", 5: "весна",
-           6: "лето", 7: "лето", 8: "лето", 9: "осень", 10: "осень", 11: "осень"}
+SEASONS = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
+           6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}
 
 # Повторное осеменение: через сколько дней после предыдущего
-RETURN_NORMAL = "18–24 дня (норма)"
-RETURN_MISSED = "36–48 дней (пропущена одна охота)"
+RETURN_MISSED = "missed"
 RETURN_INTERVALS = (
-    ("до 18 дней", 0, 17),
-    (RETURN_NORMAL, 18, 24),
-    ("25–35 дней (сбой цикла)", 25, 35),
+    ("under_18", 0, 17),
+    ("normal", 18, 24),
+    ("irregular", 25, 35),
     (RETURN_MISSED, 36, 48),
-    ("больше 48 дней", 49, 10**6),
+    ("over_48", 49, 10**6),
 )
 
 
@@ -121,20 +117,6 @@ def wilson(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
     return center - half, center + half
 
 
-def plural(n: int, one: str, few: str, many: str) -> str:
-    """«1 день», «3 дня», «7 дней»."""
-    n = abs(n)
-    if n % 10 == 1 and n % 100 != 11:
-        word = one
-    elif 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
-        word = few
-    else:
-        word = many
-    return f"{n} {word}"
-
-
-def _days(n: int) -> str:
-    return plural(n, "день", "дня", "дней")
 
 
 def _pct(value: float | None) -> float | None:
@@ -173,7 +155,7 @@ class _ReproData:
 
 def _bull_label(bull: Bull | None, raw: str | None) -> str:
     if bull is None:
-        return raw or "не указан"
+        return raw or UNKNOWN
     return f"{bull.name} ({bull.code})" if bull.name else bull.code
 
 
@@ -254,12 +236,8 @@ def _category(s: _Service) -> str | None:
     if s.parity is None:
         return None
     if s.parity == 0:
-        return "тёлки"
-    if s.parity == 1:
-        return "коровы, 1-я лактация"
-    if s.parity == 2:
-        return "коровы, 2-я лактация"
-    return "коровы, 3-я лактация и старше"
+        return "heifer"
+    return f"cow_{min(s.parity, 3)}"
 
 
 def _dim_bucket(s: _Service) -> str | None:
@@ -267,37 +245,56 @@ def _dim_bucket(s: _Service) -> str | None:
         return None
     days = (s.date - s.cycle_start).days
     if days < 60:
-        return "до 60 дней"
+        return "dim_lt60"
     if days < 90:
-        return "60–89 дней"
+        return "dim_60_89"
     if days < 150:
-        return "90–149 дней"
-    return "150 дней и больше"
+        return "dim_90_149"
+    return "dim_150plus"
 
 
 _DIMENSIONS = {
     "category": _category,
-    "service_number": lambda s: f"{s.number_in_cycle}-е" if s.number_in_cycle < 4 else "4-е и далее",
+    "service_number": lambda s: str(s.number_in_cycle) if s.number_in_cycle < 4 else "4plus",
     "recent_disease": lambda s: s.disease,
     "days_in_milk": _dim_bucket,
-    "technician": lambda s: s.technician or "не указан",
+    "technician": lambda s: s.technician or UNKNOWN,
     "bull": lambda s: s.bull,
-    "detection_method": lambda s: s.detection_method or "не указан",
-    "semen": lambda s: "сексированное" if s.sexed else "обычное",
+    "detection_method": lambda s: s.detection_method or UNKNOWN,
+    "semen": lambda s: "sexed" if s.sexed else "conventional",
     "season": lambda s: SEASONS[s.date.month],
 }
 
 # Порядок строк для «естественных» разрезов; остальные — по числу осеменений
 _ORDER = {
-    "category": ["тёлки", "коровы, 1-я лактация", "коровы, 2-я лактация", "коровы, 3-я лактация и старше"],
-    "service_number": ["1-е", "2-е", "3-е", "4-е и далее"],
+    "category": ["heifer", "cow_1", "cow_2", "cow_3"],
+    "service_number": ["1", "2", "3", "4plus"],
     "recent_disease": [NO_DISEASE, *_DISEASE_PRIORITY],
-    "days_in_milk": ["до 60 дней", "60–89 дней", "90–149 дней", "150 дней и больше"],
-    "season": ["зима", "весна", "лето", "осень"],
+    "days_in_milk": ["dim_lt60", "dim_60_89", "dim_90_149", "dim_150plus"],
+    "season": ["winter", "spring", "summer", "autumn"],
 }
 
+# В этих разрезах значение — имя из данных хозяйства (техник, бык), его не переводим
+_RAW_VALUES = {"technician", "bull", "detection_method"}
 
-def _rate_row(value: str, services: list[_Service], overall: float | None) -> RateRow:
+
+def disease_label(code: str) -> str:
+    return t(f"disease.{code}")
+
+
+def _row_label(dimension: str, key: str) -> str:
+    if key == UNKNOWN:
+        return t("common.not_specified")
+    if dimension in _RAW_VALUES:
+        return key
+    if dimension == "service_number":
+        return t("svc.4plus") if key == "4plus" else t("svc.n", n=key)
+    if dimension == "recent_disease":
+        return disease_label(key)
+    return t(f"{dimension}.{key}")
+
+
+def _rate_row(key: str, value: str, services: list[_Service], overall: float | None) -> RateRow:
     checked = [s for s in services if s.result is not None]
     pregnant = sum(s.result == UltrasoundResult.pregnant for s in checked)
     rate = pregnant / len(checked) if checked else None
@@ -309,6 +306,7 @@ def _rate_row(value: str, services: list[_Service], overall: float | None) -> Ra
         elif low > overall:
             flag = "above"
     return RateRow(
+        key=key,
         value=value,
         inseminations=len(services),
         checked=len(checked),
@@ -333,8 +331,8 @@ def _breakdown(key: str, services: list[_Service], overall: float | None) -> Bre
         values = sorted(groups, key=lambda v: -len(groups[v]))
     return Breakdown(
         key=key,
-        title=BREAKDOWN_TITLES[key],
-        rows=[_rate_row(v, groups[v], overall) for v in values],
+        title=t(f"breakdown.{key}", days=DISEASE_WINDOW_DAYS),
+        rows=[_rate_row(v, _row_label(key, v), groups[v], overall) for v in values],
     )
 
 
@@ -374,8 +372,8 @@ def _overall(data: _ReproData, services: list[_Service], date_from, date_to) -> 
         if prev.animal_id != cur.animal_id or prev.cycle_start != cur.cycle_start:
             continue
         gap = (cur.date - prev.date).days
-        label = next(name for name, lo, hi in RETURN_INTERVALS if lo <= gap <= hi)
-        returns[label] += 1
+        code = next(name for name, lo, hi in RETURN_INTERVALS if lo <= gap <= hi)
+        returns[code] += 1
     total_returns = sum(returns.values())
 
     heifers = [s for s in checked if s.parity == 0]
@@ -397,14 +395,17 @@ def _overall(data: _ReproData, services: list[_Service], date_from, date_to) -> 
         days_open_avg=round(mean(days_open), 1) if days_open else None,
         days_open_over_150_pct=_share(sum(d > LONG_DAYS_OPEN for d in days_open), len(days_open)),
         first_service_dim_median=round(median(first_service)) if first_service else None,
-        return_intervals={name: returns[name] for name, _, _ in RETURN_INTERVALS},
+        return_intervals=[
+            IntervalCount(key=name, label=t(f"return.{name}"), count=returns[name])
+            for name, _, _ in RETURN_INTERVALS
+        ],
         missed_heat_pct=_share(returns[RETURN_MISSED], total_returns),
     )
 
 
 def _repro_insights(overall: ReproductionOverall, breakdowns: dict[str, Breakdown]) -> list[Insight]:
     insights: list[Insight] = []
-    rows = {key: {r.value: r for r in b.rows} for key, b in breakdowns.items()}
+    rows = {key: {r.key: r for r in b.rows} for key, b in breakdowns.items()}
 
     if overall.heifers_rate_pct is not None and overall.cows_rate_pct is not None:
         gap = overall.heifers_rate_pct - overall.cows_rate_pct
@@ -412,10 +413,10 @@ def _repro_insights(overall: ReproductionOverall, breakdowns: dict[str, Breakdow
             insights.append(Insight(
                 code="cows_vs_heifers",
                 severity="warning",
-                text=(
-                    f"Тёлки становятся стельными в {overall.heifers_rate_pct:.0f}% осеменений, "
-                    f"коровы — только в {overall.cows_rate_pct:.0f}%. Осеменяют те же техники, "
-                    "значит основные потери — в послеотельный период у коров."
+                text=t(
+                    "insight.cows_vs_heifers",
+                    heifers=f"{overall.heifers_rate_pct:.0f}",
+                    cows=f"{overall.cows_rate_pct:.0f}",
                 ),
             ))
 
@@ -427,15 +428,17 @@ def _repro_insights(overall: ReproductionOverall, breakdowns: dict[str, Breakdow
         sick_rate = 100 * sum(r.pregnant for r in sick) / sick_checked
         if healthy.rate_pct - sick_rate >= 5:
             worst = min((r for r in sick if r.checked >= MIN_ROWS_FOR_FLAG), key=lambda r: r.rate_pct, default=None)
-            tail = f" Хуже всего — группа «{worst.value}»: {worst.rate_pct:.0f}%." if worst else ""
+            tail = t("insight.disease_worst", group=worst.value, rate=f"{worst.rate_pct:.0f}") if worst else ""
             insights.append(Insight(
                 code="disease_before_insemination",
                 severity="warning",
-                text=(
-                    f"Если за {DISEASE_WINDOW_DAYS} дней до осеменения корова болела, стельность "
-                    f"{sick_rate:.0f}% против {healthy.rate_pct:.0f}% у здоровых "
-                    f"({sick_checked} осеменений).{tail} Таких коров стоит осеменять после "
-                    "осмотра ветврача, а не по первой охоте."
+                text=t(
+                    "insight.disease_before_insemination",
+                    days=DISEASE_WINDOW_DAYS,
+                    sick=f"{sick_rate:.0f}",
+                    healthy=f"{healthy.rate_pct:.0f}",
+                    checked=sick_checked,
+                    tail=tail,
                 ),
             ))
 
@@ -443,33 +446,34 @@ def _repro_insights(overall: ReproductionOverall, breakdowns: dict[str, Breakdow
         insights.append(Insight(
             code="missed_heats",
             severity="warning",
-            text=(
-                f"{overall.missed_heat_pct:.0f}% повторных осеменений сделаны через 36–48 дней: "
-                "одну охоту между ними пропустили. Каждая пропущенная охота — около 21 лишнего "
-                "дня без стельности. Помогут шагомеры или ежедневный обход с отметкой охоты."
-            ),
+            text=t("insight.missed_heats", pct=f"{overall.missed_heat_pct:.0f}"),
         ))
 
     if overall.days_open_over_150_pct is not None and overall.days_open_over_150_pct >= 10:
         insights.append(Insight(
             code="long_days_open",
             severity="warning",
-            text=(
-                f"Сервис-период (от отёла до стельности): медиана {_days(overall.days_open_median)}, "
-                f"но у {overall.days_open_over_150_pct:.0f}% коров — больше {LONG_DAYS_OPEN} дней "
-                "при цели 85–115."
+            text=t(
+                "insight.long_days_open",
+                median=count(overall.days_open_median, "day"),
+                pct=f"{overall.days_open_over_150_pct:.0f}",
+                limit=LONG_DAYS_OPEN,
             ),
         ))
 
-    for key, label in (("bull", "Бык"), ("technician", "Техник"), ("detection_method", "Способ выявления охоты")):
+    for key in ("bull", "technician", "detection_method"):
         for row in breakdowns[key].rows:
             if row.flag == "below":
                 insights.append(Insight(
                     code=f"low_{key}",
                     severity="warning",
-                    text=(
-                        f"{label} {row.value}: стельность {row.rate_pct:.0f}% при средней "
-                        f"{overall.rate_pct:.0f}% ({row.checked} осеменений)."
+                    text=t(
+                        "insight.low_rate",
+                        what=t(f"insight.low_rate.{key}"),
+                        value=row.value,
+                        rate=f"{row.rate_pct:.0f}",
+                        overall=f"{overall.rate_pct:.0f}",
+                        checked=row.checked,
                     ),
                 ))
 
@@ -480,10 +484,7 @@ def _repro_insights(overall: ReproductionOverall, breakdowns: dict[str, Breakdow
         insights.append(Insight(
             code="technicians_equal",
             severity="info",
-            text=(
-                f"Техники осеменения работают одинаково ({low:.0f}–{high:.0f}%): "
-                "дело не в людях, а в состоянии коров."
-            ),
+            text=t("insight.technicians_equal", low=f"{low:.0f}", high=f"{high:.0f}"),
         ))
     return insights
 
@@ -496,7 +497,7 @@ def reproduction(
     services = [s for s in data.services if date_from is None or s.date >= date_from]
     overall = _overall(data, services, date_from, date_to)
     overall_rate = overall.rate_pct / 100 if overall.rate_pct is not None else None
-    breakdowns = {key: _breakdown(key, services, overall_rate) for key in BREAKDOWN_TITLES}
+    breakdowns = {key: _breakdown(key, services, overall_rate) for key in BREAKDOWN_KEYS}
     return ReproductionReport(
         as_of=as_of,
         date_from=date_from,
@@ -542,25 +543,26 @@ def repeat_breeders(db: Session, as_of: dt.date, min_failures: int = 3) -> Repea
             continue
 
         diagnoses = sorted({
-            t.diagnosis for t in animal.treatments
-            if (last_calving is None or t.date >= last_calving) and t.date <= as_of
+            tr.diagnosis for tr in animal.treatments
+            if (last_calving is None or tr.date >= last_calving) and tr.date <= as_of
         })
         uterine = [d for d in diagnoses if disease_group(d) == UTERINE]
         days_open = (as_of - last_calving).days if last_calving else None
         cull = failed >= REPEAT_CULL_FAILURES or (days_open or 0) > REPEAT_CULL_DAYS_OPEN
         if cull:
-            reasons = [plural(failed, "неудачное осеменение", "неудачных осеменения", "неудачных осеменений") + " подряд"]
+            reasons = [t("repeat.failed_in_row", failed=count(failed, "failed_insemination"))]
             if days_open:
-                reasons.append(f"{_days(days_open)} после отёла без стельности")
-            recommendation = "Рассмотреть выбраковку: " + ", ".join(reasons)
+                reasons.append(t("repeat.days_open", days=count(days_open, "day")))
+            recommendation = t("repeat.cull", reasons=", ".join(reasons))
         elif uterine:
-            recommendation = f"Гинекологический осмотр: после отёла было «{uterine[0]}»"
+            recommendation = t("repeat.gyn_exam", diagnosis=uterine[0])
         else:
-            recommendation = "Осмотр ветврача перед следующим осеменением"
+            recommendation = t("repeat.vet_exam")
 
         used = []
         for ins in cycle:
             label = _bull_label(bulls.get(ins.bull_id), ins.bull_raw)
+            label = t("common.not_specified") if label == UNKNOWN else label
             if label not in used:
                 used.append(label)
 
@@ -661,31 +663,26 @@ def _mastitis_insights(evidence: MastitisEvidence) -> list[Insight]:
         insights.append(Insight(
             code="scc_predicts_mastitis",
             severity="warning",
-            text=(
-                f"После дойки с соматикой выше {SCC_HIGH} тыс. мастит в ближайшие "
-                f"{evidence.horizon_days} дней лечили у {evidence.rate_above_400_pct:.0f}% коров, "
-                f"при норме — у {evidence.rate_normal_pct:.0f}%: риск в "
-                f"{plural(round(evidence.risk_ratio_above_400), 'раз', 'раза', 'раз')} выше."
+            text=t(
+                "insight.scc_predicts_mastitis",
+                scc=SCC_HIGH,
+                days=evidence.horizon_days,
+                high=f"{evidence.rate_above_400_pct:.0f}",
+                normal=f"{evidence.rate_normal_pct:.0f}",
+                times=times(round(evidence.risk_ratio_above_400)),
             ),
         ))
     if evidence.cases_warned_pct is not None and evidence.cases_warned_pct >= 25:
         insights.append(Insight(
             code="mastitis_could_be_caught",
             severity="warning",
-            text=(
-                f"В {evidence.cases_warned_pct:.0f}% случаев мастита предыдущая контрольная дойка "
-                f"уже показывала соматику выше {SCC_SUBCLINICAL} тыс. Эти коровы попадают "
-                "в список «риск мастита» до клиники — их можно проверить и лечить раньше."
-            ),
+            text=t("insight.mastitis_could_be_caught", pct=f"{evidence.cases_warned_pct:.0f}", scc=SCC_SUBCLINICAL),
         ))
     if evidence.milk_loss_kg_above_400 and evidence.milk_loss_kg_above_400 > 0.5:
         insights.append(Insight(
             code="scc_milk_loss",
             severity="info",
-            text=(
-                f"Коровы с соматикой выше {SCC_HIGH} тыс. дают в среднем на "
-                f"{evidence.milk_loss_kg_above_400} кг молока в день меньше."
-            ),
+            text=t("insight.scc_milk_loss", scc=SCC_HIGH, kg=evidence.milk_loss_kg_above_400),
         ))
     return insights
 
@@ -695,7 +692,7 @@ def mastitis_risk(db: Session, as_of: dt.date) -> MastitisRiskReport:
     for animal in load_animals(db, in_herd_only=True):
         if animal.sex != Sex.female:
             continue
-        tests = [t for t in animal.milk_tests if t.date <= as_of and t.scc_thousand is not None]
+        tests = [mt for mt in animal.milk_tests if mt.date <= as_of and mt.scc_thousand is not None]
         if not tests:
             continue
         last = tests[-1]
@@ -705,22 +702,22 @@ def mastitis_risk(db: Session, as_of: dt.date) -> MastitisRiskReport:
         if calvings and max(calvings) > last.date:
             continue  # после дойки был отёл — новая лактация, старая соматика не показательна
 
-        mastitis = sorted(t.date for t in animal.treatments if is_mastitis(t.diagnosis) and t.date <= as_of)
+        mastitis = sorted(tr.date for tr in animal.treatments if is_mastitis(tr.diagnosis) and tr.date <= as_of)
         if mastitis and (as_of - mastitis[-1]).days <= UNDER_TREATMENT_DAYS:
             continue  # уже лечится
 
         prev = tests[-2] if len(tests) > 1 else None
         two_in_row = prev is not None and prev.scc_thousand > SCC_SUBCLINICAL
         if last.scc_thousand > SCC_HIGH:
-            level, reason = "high", f"соматика {last.scc_thousand:.0f} тыс. (выше {SCC_HIGH})"
+            level, reason = "high", t("mastitis.scc_above", scc=f"{last.scc_thousand:.0f}", limit=SCC_HIGH)
         elif two_in_row:
-            level, reason = "high", f"соматика выше {SCC_SUBCLINICAL} тыс. две дойки подряд"
+            level, reason = "high", t("mastitis.two_in_row", limit=SCC_SUBCLINICAL)
         else:
-            level, reason = "medium", f"соматика {last.scc_thousand:.0f} тыс. (выше {SCC_SUBCLINICAL})"
+            level, reason = "medium", t("mastitis.scc_above", scc=f"{last.scc_thousand:.0f}", limit=SCC_SUBCLINICAL)
         if prev and prev.milk_kg and last.milk_kg and last.milk_kg < prev.milk_kg * 0.85:
-            reason += f", удой упал с {prev.milk_kg:g} до {last.milk_kg:g} кг"
+            reason += t("mastitis.milk_drop", before=f"{prev.milk_kg:g}", after=f"{last.milk_kg:g}")
         if mastitis:
-            reason += "; мастит уже был " + plural(len(mastitis), "раз", "раза", "раз")
+            reason += t("mastitis.history", times=count(len(mastitis), "time"))
 
         items.append(MastitisRiskItem(
             animal=AnimalShort.model_validate(animal),
@@ -734,11 +731,7 @@ def mastitis_risk(db: Session, as_of: dt.date) -> MastitisRiskReport:
             mastitis_cases=len(mastitis),
             last_mastitis_date=mastitis[-1] if mastitis else None,
             reason=reason,
-            recommendation=(
-                "Проверить вымя и сделать экспресс-тест по четвертям (CMT); доить последней"
-                if level == "high"
-                else "Проверить на следующей дойке экспресс-тестом (CMT)"
-            ),
+            recommendation=t(f"mastitis.todo.{level}"),
         ))
     items.sort(key=lambda it: (it.level != "high", -it.scc_thousand))
     evidence = mastitis_evidence(db, as_of)
@@ -768,11 +761,7 @@ def overview(db: Session, as_of: dt.date) -> AnalyticsOverview:
         insights.append(Insight(
             code="repeat_breeders",
             severity="warning",
-            text=(
-                f"В стаде {breeders.total} коров с 3 и более неудачными осеменениями подряд, "
-                f"из них {breeders.cull_candidates} — кандидаты на выбраковку. "
-                "Каждое лишнее осеменение — доза семени и ещё 3 недели без стельности."
-            ),
+            text=t("insight.repeat_breeders", total=breeders.total, cull=breeders.cull_candidates),
         ))
     return AnalyticsOverview(
         as_of=as_of,

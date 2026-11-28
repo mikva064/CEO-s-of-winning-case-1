@@ -13,24 +13,16 @@ from sqlalchemy.orm import Session
 from app.models import Animal, AnimalStatus, Insemination, MilkTest, Sex
 from app.schemas import Issue
 from app.services.herd_logic import DRY_PERIOD_DAYS, expected_calving_date
+from app.i18n import t
 
 PREGNANCY_RESULT_OVERDUE_DAYS = 45
 INSEMINATION_WINDOW = (255, 300)  # за сколько дней до отёла ищем осеменение
 
-ISSUE_TITLES = {
-    "no_inzh": "Нет ИНЖ",
-    "no_birth_date": "Нет даты рождения",
-    "no_mother": "Не указана мать",
-    "no_father": "Не указан отец",
-    "no_origin_number": "Нет номера страны происхождения",
-    "no_group": "Не указана группа",
-    "status_without_disposal": "Выбыло без акта выбытия",
-    "disposal_but_in_herd": "Есть акт выбытия, но числится в стаде",
-    "calving_without_insemination": "Отёл без записи об осеменении",
-    "calf_weight_missing": "Не указан вес телёнка",
-    "pregnancy_result_missing": "Нет результата УЗИ",
-    "milk_test_gap": "Пропуск контрольной дойки",
-}
+ISSUE_CODES = (
+    "no_inzh", "no_birth_date", "no_mother", "no_father", "no_origin_number", "no_group",
+    "status_without_disposal", "disposal_but_in_herd", "calving_without_insemination",
+    "calf_weight_missing", "pregnancy_result_missing", "milk_test_gap",
+)
 
 
 @dataclass(frozen=True)
@@ -52,7 +44,7 @@ class DataWindow:
 
 
 def _issue(code: str, severity: str, detail: str | None = None) -> Issue:
-    message = ISSUE_TITLES[code] + (f": {detail}" if detail else "")
+    message = t(f"issue.{code}") + (f": {detail}" if detail else "")
     return Issue(code=code, severity=severity, message=message)
 
 
@@ -92,7 +84,7 @@ def _status_issues(animal: Animal) -> list[Issue]:
     if animal.status != AnimalStatus.in_herd and animal.disposal is None:
         return [_issue("status_without_disposal", "error")]
     if animal.status == AnimalStatus.in_herd and animal.disposal is not None:
-        return [_issue("disposal_but_in_herd", "error", animal.disposal.date.isoformat())]
+        return [_issue("disposal_but_in_herd", "error", f"{animal.disposal.date:%d.%m.%Y}")]
     if animal.status == AnimalStatus.in_herd and animal.group_id is None:
         return [_issue("no_group", "warning")]
     return []
@@ -103,7 +95,7 @@ def _calving_issues(animal: Animal, window: DataWindow) -> list[Issue]:
     earliest, latest = INSEMINATION_WINDOW
     for calving in animal.calvings:
         if calving.calf_weight_kg is None:
-            issues.append(_issue("calf_weight_missing", "warning", calving.date.isoformat()))
+            issues.append(_issue("calf_weight_missing", "warning", t("issue.detail.calving", date=f"{calving.date:%d.%m.%Y}")))
 
         conceived_from = calving.date - dt.timedelta(days=latest)
         if animal.arrival_date and animal.arrival_date > conceived_from:
@@ -113,7 +105,7 @@ def _calving_issues(animal: Animal, window: DataWindow) -> list[Issue]:
         conceived_to = calving.date - dt.timedelta(days=earliest)
         if not any(conceived_from <= i.date <= conceived_to for i in animal.inseminations):
             issues.append(
-                _issue("calving_without_insemination", "warning", calving.date.isoformat())
+                _issue("calving_without_insemination", "warning", f"{calving.date:%d.%m.%Y}")
             )
     return issues
 
@@ -132,7 +124,7 @@ def _pregnancy_check_issues(animal: Animal, as_of: dt.date) -> list[Issue]:
             continue
         if (as_of - ins.date).days >= PREGNANCY_RESULT_OVERDUE_DAYS:
             issues.append(
-                _issue("pregnancy_result_missing", "warning", f"осеменение {ins.date.isoformat()}")
+                _issue("pregnancy_result_missing", "warning", t("issue.detail.insemination", date=f"{ins.date:%d.%m.%Y}"))
             )
     return issues
 
@@ -161,7 +153,7 @@ def _milk_gap_issues(animal: Animal, as_of: dt.date, window: DataWindow) -> list
         return []
     labels = ", ".join(m.strftime("%m.%Y") for m in missing[-6:])
     if len(missing) > 6:
-        labels = f"{len(missing)} мес., последние: {labels}"
+        labels = t("issue.detail.months", n=len(missing), labels=labels)
     return [_issue("milk_test_gap", "warning", labels)]
 
 

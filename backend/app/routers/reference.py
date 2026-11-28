@@ -10,6 +10,7 @@ from app.models import Bull, HerdGroup, User
 from app.permissions import WRITE_ROLES
 from app.schemas import BullIn, BullOut, GroupIn, GroupOut
 from app.security import CurrentUser, DbSession, require_roles
+from app.i18n import t
 
 router = APIRouter(tags=["Справочники"])
 
@@ -26,7 +27,7 @@ def create_group(
     user: User = Depends(require_roles(*WRITE_ROLES["groups"])),
 ):
     if db.scalar(select(HerdGroup.id).where(HerdGroup.name == payload.name)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Такая группа уже есть")
+        raise HTTPException(status.HTTP_409_CONFLICT, t("err.group_exists"))
     group = HerdGroup(**payload.model_dump())
     db.add(group)
     db.flush()
@@ -55,7 +56,7 @@ def create_bull(
     user: User = Depends(require_roles(*WRITE_ROLES["bulls"])),
 ):
     if db.scalar(select(Bull.id).where(Bull.code == payload.code)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Бык с таким кодом уже есть")
+        raise HTTPException(status.HTTP_409_CONFLICT, t("err.bull_exists"))
     bull = Bull(**payload.model_dump())
     db.add(bull)
     db.flush()

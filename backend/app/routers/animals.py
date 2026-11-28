@@ -26,6 +26,7 @@ from app.services import passport_pdf, passport_token
 from app.services import scan as scan_service
 from app.services.completeness import DataWindow, find_issues
 from app.services.herd_logic import data_as_of
+from app.i18n import t
 
 router = APIRouter(prefix="/animals", tags=["Животные"])
 writer = Depends(require_roles(*WRITE_ROLES["animals"]))
@@ -34,7 +35,7 @@ writer = Depends(require_roles(*WRITE_ROLES["animals"]))
 def _get_animal(db: Session, animal_id: int) -> Animal:
     animal = db.get(Animal, animal_id)
     if animal is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Животное не найдено")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, t("err.not_found.animal"))
     return animal
 
 
@@ -42,30 +43,30 @@ def _validate_links(db: Session, animal: Animal) -> None:
     if animal.mother_id is not None:
         mother = db.get(Animal, animal.mother_id)
         if mother is None:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Мать не найдена")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, t("err.mother_not_found"))
         if mother.sex != Sex.female or mother.id == animal.id:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Матерью может быть только корова")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, t("err.mother_not_female"))
         if animal.birth_date and mother.birth_date and mother.birth_date >= animal.birth_date:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Мать моложе потомка")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, t("err.mother_younger"))
     if animal.father_id is not None and db.get(Bull, animal.father_id) is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Бык не найден")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, t("err.not_found.bull"))
     if animal.group_id is not None and db.get(HerdGroup, animal.group_id) is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Группа не найдена")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, t("err.not_found.group"))
     if animal.birth_date and animal.birth_date > dt.date.today():
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Дата рождения в будущем")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, t("err.birth_in_future"))
 
 
 def _check_unique(db: Session, animal: Animal) -> None:
     """ИНЖ уникален навсегда, инвентарный номер — только среди животных в стаде."""
     others = select(Animal.id).where(Animal.id != (animal.id or 0))
     if animal.inzh and db.scalar(others.where(Animal.inzh == animal.inzh)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Такой ИНЖ уже есть в реестре")
+        raise HTTPException(status.HTTP_409_CONFLICT, t("err.inzh_exists"))
     if animal.status == AnimalStatus.in_herd and db.scalar(
         others.where(
             Animal.inv_number == animal.inv_number, Animal.status == AnimalStatus.in_herd
         )
     ):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Инвентарный номер занят животным в стаде")
+        raise HTTPException(status.HTTP_409_CONFLICT, t("err.inv_taken"))
 
 
 @router.get("", response_model=AnimalPage, summary="Поиск по реестру")
@@ -111,7 +112,7 @@ def lookup(number: str, db: DbSession, _user: CurrentUser):
     )
     animal = db.scalars(query.limit(1)).first()
     if animal is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Животное не найдено")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, t("err.not_found.animal"))
     return animal
 
 
@@ -162,7 +163,7 @@ def get_passport(
 ):
     animal = passport_service.load_animal(db, animal_id)
     if animal is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Животное не найдено")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, t("err.not_found.animal"))
     return passport_service.build_passport(db, animal, as_of)
 
 
@@ -178,7 +179,7 @@ def get_passport_pdf(animal_id: int, db: DbSession, user: CurrentUser):
     выдавался ли документ и вносились ли записи после печати."""
     animal = passport_service.load_animal(db, animal_id)
     if animal is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Животное не найдено")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, t("err.not_found.animal"))
     passport = passport_service.build_passport(db, animal)
     issued_at = dt.datetime.now(dt.UTC)
     digest = passport_token.content_digest(passport)
@@ -189,7 +190,7 @@ def get_passport_pdf(animal_id: int, db: DbSession, user: CurrentUser):
             passport, animal, token=token, verify_url=url, issued_at=issued_at, issued_by=user.full_name
         )
     except passport_pdf.FontNotFound as error:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from None
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, t("err.pdf_font")) from error
 
     db.add(AuditLog(
         user_id=user.id,

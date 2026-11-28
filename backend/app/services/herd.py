@@ -18,6 +18,7 @@ from app.schemas import (
 )
 from app.services import herd_logic
 from app.services.completeness import DataWindow, find_issues
+from app.i18n import t
 
 HERD_LOAD = (
     selectinload(Animal.group),
@@ -28,7 +29,6 @@ HERD_LOAD = (
     selectinload(Animal.disposal),
 )
 
-NO_GROUP = "Без группы"
 
 
 def load_animals(db: Session, *, in_herd_only: bool = False, group_id: int | None = None) -> list[Animal]:
@@ -56,7 +56,7 @@ def summary(db: Session, as_of: dt.date) -> HerdSummary:
     withdrawal = 0
 
     for animal in in_herd:
-        key = (animal.group_id, _group_name(animal) or NO_GROUP)
+        key = (animal.group_id, _group_name(animal) or t("herd.no_group"))
         counter = groups[key]
         counter["total"] += 1
         counter["females" if animal.sex == Sex.female else "males"] += 1
@@ -136,16 +136,16 @@ def milk_withdrawal(db: Session, as_of: dt.date) -> list[WithdrawalItem]:
     """Коровы, чьё молоко сейчас нельзя сдавать в общий танк (идёт срок ожидания после лечения)."""
     result = []
     for animal in load_animals(db, in_herd_only=True):
-        for t in animal.treatments:
-            until = t.milk_withdrawal_until
-            if until and t.date <= as_of <= until:
+        for tr in animal.treatments:
+            until = tr.milk_withdrawal_until
+            if until and tr.date <= as_of <= until:
                 result.append(
                     WithdrawalItem(
                         animal=AnimalShort.model_validate(animal),
                         group_name=_group_name(animal),
-                        diagnosis=t.diagnosis,
-                        drug=t.drug,
-                        treatment_date=t.date,
+                        diagnosis=tr.diagnosis,
+                        drug=tr.drug,
+                        treatment_date=tr.date,
                         until=until,
                         days_left=(until - as_of).days,
                     )
@@ -178,7 +178,7 @@ def tasks(db: Session, as_of: dt.date, horizon_days: int) -> list[TaskItem]:
         if insemination and insemination.ultrasound_result is None:
             due = insemination.date + dt.timedelta(days=herd_logic.PREGNANCY_CHECK_AFTER_DAYS)
             if due <= horizon:
-                add("pregnancy_check", due, animal, f"УЗИ после осеменения {insemination.date:%d.%m.%Y}")
+                add("pregnancy_check", due, animal, t("task.pregnancy_check", date=f"{insemination.date:%d.%m.%Y}"))
 
         expected = herd_logic.expected_calving_date(animal)
         if expected is None or expected < as_of - dt.timedelta(days=14):
@@ -186,9 +186,9 @@ def tasks(db: Session, as_of: dt.date, horizon_days: int) -> list[TaskItem]:
         dry_off = expected - dt.timedelta(days=herd_logic.DRY_PERIOD_DAYS)
         in_dry_group = "сухост" in (_group_name(animal) or "").lower()
         if not in_dry_group and dry_off <= horizon:
-            add("dry_off", dry_off, animal, f"Запуск в сухостой, отёл ожидается {expected:%d.%m.%Y}")
+            add("dry_off", dry_off, animal, t("task.dry_off", date=f"{expected:%d.%m.%Y}"))
         if expected <= horizon:
-            add("expected_calving", expected, animal, "Ожидаемый отёл: перевести в родильное отделение")
+            add("expected_calving", expected, animal, t("task.expected_calving"))
 
     result.sort(key=lambda t: (t.due_date, t.animal.inv_number))
     return result

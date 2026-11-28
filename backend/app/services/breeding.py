@@ -37,7 +37,8 @@ from app.schemas import (
     RelatedBull,
 )
 from app.services import herd_logic
-from app.services.analytics import plural, wilson
+from app.i18n import count, t
+from app.services.analytics import wilson
 
 PEDIGREE_DEPTH = 5
 FORBIDDEN_F = 0.0625
@@ -46,13 +47,8 @@ VOLUNTARY_WAITING_DAYS = 45  # после отёла раньше не осем�
 MIN_CHECKED_FOR_RATE = 30
 MIN_DAUGHTERS = 5
 
-RELATIONS = {
-    1: "отец",
-    2: "отец матери (дед)",
-    3: "отец бабушки (прадед)",
-    4: "прапрадед по материнской линии",
-    5: "предок в 5-м поколении",
-}
+# Постоянные коды родства (для API) по поколению; подписи — в словаре i18n
+RELATION_CODES = {1: "father", 2: "dam_sire", 3: "granddam_sire", 4: "ancestor_4", 5: "ancestor_5"}
 
 Lookup = Callable[[int], tuple[int | None, int | None] | None]
 
@@ -120,7 +116,11 @@ def _pct(value: float) -> float:
 
 
 def _relation(generation: int | None) -> str | None:
-    return RELATIONS.get(generation, f"предок в {generation}-м поколении") if generation else None
+    return t(f"relation.{_relation_code(generation)}", n=generation) if generation else None
+
+
+def _relation_code(generation: int) -> str:
+    return RELATION_CODES.get(generation, "ancestor_n")
 
 
 def related_bull(db: Session, animal: Animal, bull_id: int) -> RelatedBull | None:
@@ -200,19 +200,23 @@ def _options(
 
         reasons = []
         if risk == "forbidden":
-            reasons.append(f"Бык — {_relation(generation)} коровы: инбридинг {_pct(f):g}%")
+            reasons.append(t("bull.reason.forbidden", relation=_relation(generation), pct=f"{_pct(f):g}"))
         elif risk == "caution":
-            reasons.append(f"Дальнее родство ({_relation(generation)}): инбридинг {_pct(f):g}%")
+            reasons.append(t("bull.reason.caution", relation=_relation(generation), pct=f"{_pct(f):g}"))
         if beef:
-            reasons.append(f"Мясная порода ({bull.breed}): телята на откорм, не на ремонт дойного стада")
+            reasons.append(t("bull.reason.beef", breed=bull.breed))
         if rate is not None:
-            mark = {"above": " — выше средней", "below": " — ниже средней"}.get(flag, "")
-            reasons.append(f"Стельность на ферме {rate * 100:.0f}% ({s.checked} осем.){mark}")
+            mark = t(f"bull.reason.rate_{flag}") if flag else ""
+            reasons.append(t("bull.reason.rate", rate=f"{rate * 100:.0f}", checked=s.checked, mark=mark))
         if diff is not None:
             sign = "+" if diff >= 0 else "−"
             reasons.append(
-                f"Дочери в 1-ю лактацию: {daughters_avg:g} кг/сут ({sign}{abs(diff):g} к стаду, "
-                f"{plural(len(daughters), 'дочь', 'дочери', 'дочерей')})"
+                t(
+                    "bull.reason.daughters",
+                    milk=f"{daughters_avg:g}",
+                    diff=f"{sign}{abs(diff):g}",
+                    daughters=count(len(daughters), "daughter"),
+                )
             )
 
         options.append(BullOption(
@@ -266,14 +270,16 @@ def advice(db: Session, animal: Animal) -> BullAdvice:
     recommended = suitable[0] if suitable else None
     forbidden = [o for o in options if o.risk == "forbidden"]
     if animal.sex != Sex.female:
-        message = "Подбор быка проводится только для тёлок и коров"
+        message = t("bull.msg.female_only")
     elif forbidden:
         names = ", ".join(f"{o.bull.name or o.bull.code} ({o.relation})" for o in forbidden)
-        message = f"Нельзя: {names}. Рекомендуем {recommended.bull.name or recommended.bull.code}." if recommended else f"Нельзя: {names}."
+        message = t("bull.msg.forbidden", names=names)
+        if recommended:
+            message += " " + t("bull.msg.recommend", bull=recommended.bull.name or recommended.bull.code)
     else:
-        message = "Родственных быков в каталоге нет" + (
-            f", рекомендуем {recommended.bull.name or recommended.bull.code}." if recommended else "."
-        )
+        message = t("bull.msg.no_relatives")
+        if recommended:
+            message += " " + t("bull.msg.recommend", bull=recommended.bull.name or recommended.bull.code)
     return BullAdvice(
         animal=AnimalShort.model_validate(animal),
         breed=animal.breed,
@@ -296,9 +302,9 @@ def _needs_breeding(animal: Animal, as_of: dt.date) -> str | None:
         return None
     calvings = [c.date for c in animal.calvings if c.date <= as_of]
     if calvings:
-        return "корова" if (as_of - max(calvings)).days >= VOLUNTARY_WAITING_DAYS else None
+        return "cow" if (as_of - max(calvings)).days >= VOLUNTARY_WAITING_DAYS else None
     if animal.birth_date and (as_of - animal.birth_date).days >= HEIFER_BREEDING_AGE_DAYS:
-        return "тёлка"
+        return "heifer"
     return None
 
 
@@ -329,6 +335,7 @@ def plan(db: Session, as_of: dt.date) -> BreedingPlan:
             animal=AnimalShort.model_validate(animal),
             group_name=animal.group.name if animal.group else None,
             category=category,
+            category_label=t(f"plan.category.{category}"),
             repro_state=herd_logic.repro_state(animal),
             recommended=recommended.bull if recommended else None,
             recommended_reasons=recommended.reasons if recommended else [],
@@ -370,7 +377,7 @@ def history(db: Session, as_of: dt.date) -> InbreedingReport:
         total += 1
         f, generation = inbreeding(line_of(animal_id), bull_id)
         if f >= FORBIDDEN_F:
-            relation = _relation(generation)
+            relation = _relation_code(generation)
             by_relation[relation] += 1
             if result == UltrasoundResult.pregnant:
                 pregnant_by_relation[relation] += 1
@@ -399,25 +406,19 @@ def history(db: Session, as_of: dt.date) -> InbreedingReport:
                 birth_date=animal.birth_date,
                 father=BullOut.model_validate(bull) if bull else None,
                 inbreeding_pct=_pct(f),
-                note=f"отец — он же {_relation(generation)} матери",
+                note=t("inbred.note", relation=_relation(generation)),
             ))
     inbred.sort(key=lambda i: (-i.inbreeding_pct, i.animal.inv_number))
 
     related = sum(by_relation.values())
     insights = []
     if related:
-        father = by_relation.get(RELATIONS[1], 0)
-        text = (
-            f"{plural(related, 'осеменение', 'осеменения', 'осеменений')} из {total} сделаны "
-            f"родственным быком (инбридинг 6,25% и выше)"
-        )
+        father = by_relation.get("father", 0)
+        text = t("inbred.insight.related", related=count(related, "insemination"), total=total)
         if father:
-            text += f", из них {father} — собственным отцом коровы (25%)"
+            text += t("inbred.insight.father", father=father)
         in_herd = sum(1 for i in inbred if i.animal.status == AnimalStatus.in_herd)
-        text += (
-            f". Родилось {plural(len(inbred), 'инбредное животное', 'инбредных животных', 'инбредных животных')}, "
-            f"{in_herd} сейчас в стаде. Подбор быка блокирует такие осеменения при вводе."
-        )
+        text += t("inbred.insight.born", born=count(len(inbred), "inbred_animal"), in_herd=in_herd)
         insights.append(Insight(code="inbreeding", severity="warning", text=text))
 
     return InbreedingReport(
@@ -426,6 +427,7 @@ def history(db: Session, as_of: dt.date) -> InbreedingReport:
         related_inseminations=related,
         related_by_relation=dict(by_relation),
         related_pregnant_by_relation=dict(pregnant_by_relation),
+        relation_labels={code: t(f"relation.{code}", n="") for code in by_relation},
         inbred_animals=len(inbred),
         inbred_in_herd=sum(1 for i in inbred if i.animal.status == AnimalStatus.in_herd),
         items=inbred,

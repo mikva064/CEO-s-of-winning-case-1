@@ -120,7 +120,8 @@ def test_breeding_plan(client, login):
     # Ромашка — яловая, Сауле — после отёла не осеменена. Бурёнка ещё в периоде ожидания (40 дн.)
     assert [i["animal"]["inv_number"] for i in data["items"]] == [1007, 1008]
     for item in data["items"]:
-        assert item["category"] == "корова"
+        assert item["category"] == "cow"
+        assert item["category_label"] == "корова"
         assert item["recommended"] is not None
         assert item["recommended"]["code"] not in {b["code"] for b in item["alternatives"]}
     assert sum(data["load_by_bull"].values()) == 2
@@ -130,8 +131,9 @@ def test_inbreeding_history(client, login):
     data = client.get("/api/breeding/inbreeding", headers=login("manager")).json()
     # В демо Бурёнку когда-то осеменили её же отцом Rinaldo
     assert data["related_inseminations"] == 1
-    assert data["related_by_relation"] == {"отец": 1}
-    assert data["related_pregnant_by_relation"] == {"отец": 1}
+    assert data["related_by_relation"] == {"father": 1}
+    assert data["related_pregnant_by_relation"] == {"father": 1}
+    assert data["relation_labels"] == {"father": "отец"}
     assert data["insights"] and "собственным отцом" in data["insights"][0]["text"]
 
 

@@ -38,6 +38,7 @@ from app.models import (
 from app.permissions import WRITE_ROLES
 from app.security import CurrentUser, DbSession, require_roles
 from app.services import breeding
+from app.i18n import t
 
 Hook = Callable[[Session, Any, User], None]
 
@@ -68,24 +69,24 @@ def _unprocessable(message: str) -> HTTPException:
 def _get_or_404(db: Session, model: type, item_id: int, label: str):
     obj = db.get(model, item_id)
     if obj is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{label} не найдено")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=t(f"err.not_found.{label}"))
     return obj
 
 
 def _check_common(spec: EventSpec, obj: Any, animal: Animal) -> None:
     """Общие правила для всех журналов: дата не в будущем, не раньше рождения, не после выбытия."""
     if obj.date > dt.date.today():
-        raise _unprocessable("Дата события не может быть в будущем")
+        raise _unprocessable(t("err.date_in_future"))
     if animal.birth_date and obj.date < animal.birth_date:
-        raise _unprocessable("Дата события раньше даты рождения животного")
+        raise _unprocessable(t("err.date_before_birth"))
     if spec.female_only and animal.sex != Sex.female:
-        raise _unprocessable("Это событие возможно только для тёлок и коров")
+        raise _unprocessable(t("err.female_only"))
     if (
         not spec.allowed_after_disposal
         and animal.disposal is not None
         and obj.date > animal.disposal.date
     ):
-        raise _unprocessable(f"Животное выбыло {animal.disposal.date:%d.%m.%Y}")
+        raise _unprocessable(t("err.animal_disposed", date=f"{animal.disposal.date:%d.%m.%Y}"))
 
 
 def make_router(spec: EventSpec) -> APIRouter:
@@ -118,11 +119,11 @@ def make_router(spec: EventSpec) -> APIRouter:
 
     @router.get("/{item_id}", response_model=spec.out_schema)
     def get_item(item_id: int, db: DbSession, _user: CurrentUser):
-        return _get_or_404(db, model, item_id, "Запись")
+        return _get_or_404(db, model, item_id, "record")
 
     @router.post("", response_model=spec.out_schema, status_code=status.HTTP_201_CREATED)
     def create_item(payload: spec.create_schema, db: DbSession, user: User = writer):
-        animal = _get_or_404(db, Animal, payload.animal_id, "Животное")
+        animal = _get_or_404(db, Animal, payload.animal_id, "animal")
         if spec.build:
             obj = spec.build(db, payload, animal, user)
         else:
@@ -142,7 +143,7 @@ def make_router(spec: EventSpec) -> APIRouter:
 
     @router.patch("/{item_id}", response_model=spec.out_schema)
     def update_item(item_id: int, payload: patch_schema, db: DbSession, user: User = writer):
-        obj = _get_or_404(db, model, item_id, "Запись")
+        obj = _get_or_404(db, model, item_id, "record")
         before = audit.snapshot(obj)
         for key, value in payload.model_dump(exclude_unset=True).items():
             setattr(obj, key, value)
@@ -160,7 +161,7 @@ def make_router(spec: EventSpec) -> APIRouter:
 
     @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_item(item_id: int, db: DbSession, user: User = writer):
-        obj = _get_or_404(db, model, item_id, "Запись")
+        obj = _get_or_404(db, model, item_id, "record")
         audit.record(db, user, "delete", obj, audit.snapshot(obj))
         if spec.after_delete:
             spec.after_delete(db, obj, user)
@@ -180,7 +181,7 @@ def _build_insemination(
     obj = Insemination(**payload.model_dump(exclude={"allow_related"}))
     if obj.bull_id is None or payload.allow_related:
         return obj
-    _get_or_404(db, Bull, obj.bull_id, "Бык")
+    _get_or_404(db, Bull, obj.bull_id, "bull")
     related = breeding.related_bull(db, animal, obj.bull_id)
     if related is not None and related.risk == "forbidden":
         bull = db.get(Bull, obj.bull_id)
@@ -188,10 +189,12 @@ def _build_insemination(
             status.HTTP_409_CONFLICT,
             detail={
                 "code": "related_bull",
-                "message": (
-                    f"Бык {bull.name or bull.code} — {related.relation} этой коровы: "
-                    f"инбридинг телёнка {related.inbreeding_pct:g}%. Выберите другого быка "
-                    f"(GET /api/breeding/animals/{animal.id}/bulls) или подтвердите с allow_related=true."
+                "message": t(
+                    "err.related_bull",
+                    bull=bull.name or bull.code,
+                    relation=related.relation,
+                    pct=f"{related.inbreeding_pct:g}",
+                    animal_id=animal.id,
                 ),
                 "relation": related.relation,
                 "inbreeding_pct": related.inbreeding_pct,
@@ -202,9 +205,9 @@ def _build_insemination(
 
 def _validate_insemination(db: Session, obj: Insemination, _animal: Animal) -> None:
     if obj.bull_id is not None:
-        _get_or_404(db, Bull, obj.bull_id, "Бык")
+        _get_or_404(db, Bull, obj.bull_id, "bull")
     if obj.ultrasound_date and obj.ultrasound_date < obj.date:
-        raise _unprocessable("УЗИ не может быть раньше осеменения")
+        raise _unprocessable(t("err.ultrasound_before_insemination"))
 
 
 def _build_calving(db: Session, payload: schemas.CalvingIn, animal: Animal, user: User) -> Calving:
@@ -217,14 +220,14 @@ def _build_calving(db: Session, payload: schemas.CalvingIn, animal: Animal, user
     if payload.calf_inv_number is None:
         return calving
     if calving.calf_id is not None:
-        raise _unprocessable("Укажите либо существующего телёнка, либо номер нового")
+        raise _unprocessable(t("err.calf_either"))
     if calving.calf_sex is None:
-        raise _unprocessable("Для регистрации телёнка нужен его пол")
+        raise _unprocessable(t("err.calf_sex_required"))
     taken = select(Animal.id).where(
         Animal.inv_number == payload.calf_inv_number, Animal.status == AnimalStatus.in_herd
     )
     if db.scalar(taken):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Инвентарный номер занят животным в стаде")
+        raise HTTPException(status.HTTP_409_CONFLICT, t("err.inv_taken"))
 
     # Отец — бык из последнего осеменения до отёла
     sire = max(
@@ -257,17 +260,17 @@ def _calves_group_id(db: Session) -> int | None:
 
 def _validate_calving(db: Session, obj: Calving, animal: Animal) -> None:
     if obj.calf_id is not None:
-        calf = _get_or_404(db, Animal, obj.calf_id, "Телёнок")
+        calf = _get_or_404(db, Animal, obj.calf_id, "calf")
         if calf.id == animal.id:
-            raise _unprocessable("Телёнок не может совпадать с матерью")
+            raise _unprocessable(t("err.calf_is_mother"))
 
 
 def _validate_movement(db: Session, obj: Movement, animal: Animal) -> None:
-    _get_or_404(db, HerdGroup, obj.to_group_id, "Группа")
+    _get_or_404(db, HerdGroup, obj.to_group_id, "group")
     if obj.from_group_id is None and obj.id is None:
         obj.from_group_id = animal.group_id
     if obj.from_group_id == obj.to_group_id:
-        raise _unprocessable("Животное уже в этой группе")
+        raise _unprocessable(t("err.already_in_group"))
 
 
 def _apply_movement(db: Session, obj: Movement, user: User) -> None:
@@ -282,7 +285,7 @@ def _apply_movement(db: Session, obj: Movement, user: User) -> None:
 def _validate_disposal(db: Session, obj: Disposal, animal: Animal) -> None:
     existing = animal.disposal
     if existing is not None and existing is not obj:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Выбытие этого животного уже оформлено")
+        raise HTTPException(status.HTTP_409_CONFLICT, t("err.disposal_exists"))
 
 
 def _set_status(db: Session, animal: Animal, new_status: AnimalStatus, user: User) -> None:

@@ -6,6 +6,7 @@ from app.schemas import BreedingPlan, BullAdvice, InbreedingReport
 from app.security import CurrentUser, DbSession
 from app.services import breeding
 from app.services.herd_logic import data_as_of
+from app.i18n import t
 
 router = APIRouter(prefix="/breeding", tags=["Подбор быка"])
 
@@ -20,7 +21,7 @@ def bulls_for_animal(animal_id: int, db: DbSession, _user: CurrentUser):
     удой его дочерей в первую лактацию. Первыми — рекомендуемые, в конце — запрещённые."""
     animal = db.get(Animal, animal_id)
     if animal is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Животное не найдено")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, t("err.not_found.animal"))
     return breeding.advice(db, animal)
 
 

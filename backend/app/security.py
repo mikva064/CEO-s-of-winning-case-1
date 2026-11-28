@@ -14,10 +14,12 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.models import Role, User
+from app.i18n import t
 
 _PBKDF2_ITERATIONS = 200_000
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token")
+# auto_error=False: сообщение «нужен вход» отдаём сами, на языке запроса
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token", auto_error=False)
 
 DbSession = Annotated[Session, Depends(get_db)]
 
@@ -45,12 +47,14 @@ def create_access_token(user: User) -> str:
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: DbSession) -> User:
+def get_current_user(token: Annotated[str | None, Depends(oauth2_scheme)], db: DbSession) -> User:
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Требуется вход в систему",
+        detail=t("err.login_required"),
         headers={"WWW-Authenticate": "Bearer"},
     )
+    if not token:
+        raise unauthorized
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
         user_id = int(payload["sub"])
@@ -74,7 +78,7 @@ def require_roles(*roles: Role):
         if user.role not in allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Недостаточно прав для этого действия",
+                detail=t("err.forbidden"),
             )
         return user
 

@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.models import AuditLog, Role, User
 from app.permissions import AUDIT_READ_ROLES
 from app.schemas import AuditOut, TokenOut, UserIn, UserOut
+from app.i18n import t
 from app.security import (
     CurrentUser,
     DbSession,
@@ -23,7 +24,7 @@ router = APIRouter(tags=["Пользователи и журнал"])
 def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DbSession):
     user = db.scalars(select(User).where(User.username == form.username)).first()
     if user is None or not user.is_active or not verify_password(form.password, user.password_hash):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный логин или пароль")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, t("err.bad_credentials"))
     return TokenOut(access_token=create_access_token(user), user=UserOut.model_validate(user))
 
 
@@ -45,7 +46,7 @@ def list_users(db: DbSession):
 )
 def create_user(payload: UserIn, db: DbSession):
     if db.scalar(select(User.id).where(User.username == payload.username)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Логин уже занят")
+        raise HTTPException(status.HTTP_409_CONFLICT, t("err.username_taken"))
     user = User(
         username=payload.username,
         full_name=payload.full_name,

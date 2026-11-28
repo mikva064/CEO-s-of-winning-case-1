@@ -4,7 +4,8 @@ import pytest
 
 from app.models import UltrasoundResult
 from app.services import analytics
-from app.services.analytics import _rate_row, _Service, disease_group, plural, wilson
+from app.i18n import count
+from app.services.analytics import _rate_row, _Service, disease_group, wilson
 
 
 def _service(result, **fields) -> _Service:
@@ -38,20 +39,20 @@ def test_wilson_interval_contains_rate_and_narrows_with_n():
 def test_rate_row_flags_only_significant_differences():
     pregnant, open_ = UltrasoundResult.pregnant, UltrasoundResult.open
     bad = [_service(pregnant)] * 20 + [_service(open_)] * 80  # 20% при средней 40%
-    assert _rate_row("плохой бык", bad, overall=0.4).flag == "below"
+    assert _rate_row("bad", "плохой бык", bad, overall=0.4).flag == "below"
 
     noisy = [_service(pregnant)] * 3 + [_service(open_)] * 7  # мало данных — без выводов
-    assert _rate_row("мало данных", noisy, overall=0.4).flag is None
+    assert _rate_row("few", "мало данных", noisy, overall=0.4).flag is None
 
     same = [_service(pregnant)] * 39 + [_service(open_)] * 61
-    row = _rate_row("как все", same, overall=0.4)
+    row = _rate_row("same", "как все", same, overall=0.4)
     assert row.flag is None
     assert row.rate_pct == 39.0
     assert row.checked == 100
 
 
 def test_rate_row_ignores_unchecked():
-    row = _rate_row("x", [_service(None), _service(UltrasoundResult.pregnant)], overall=0.4)
+    row = _rate_row("x", "x", [_service(None), _service(UltrasoundResult.pregnant)], overall=0.4)
     assert row.inseminations == 2
     assert row.checked == 1
     assert row.rate_pct == 100.0
@@ -78,7 +79,7 @@ def test_disease_group(diagnosis, group):
     [(1, "1 день"), (3, "3 дня"), (11, "11 дней"), (21, "21 день"), (24, "24 дня"), (373, "373 дня"), (115, "115 дней")],
 )
 def test_plural(n, text):
-    assert plural(n, "день", "дня", "дней") == text
+    assert count(n, "day") == text
 
 
 # ---------- API на демо-стаде ----------
@@ -94,12 +95,13 @@ def test_reproduction_report(client, login):
     assert overall["pregnant"] == 4
     assert overall["inseminations_per_pregnancy"] == 2.0
     # Ромашка: 199 → 160 дней назад — пропущена охота
-    assert overall["return_intervals"]["36–48 дней (пропущена одна охота)"] == 1
+    intervals = {i["key"]: i["count"] for i in overall["return_intervals"]}
+    assert intervals["missed"] == 1
 
     keys = [b["key"] for b in data["breakdowns"]]
-    assert keys == list(analytics.BREAKDOWN_TITLES)
+    assert keys == list(analytics.BREAKDOWN_KEYS)
     by_disease = next(b for b in data["breakdowns"] if b["key"] == "recent_disease")
-    uterine = next(r for r in by_disease["rows"] if r["value"] == analytics.UTERINE)
+    uterine = next(r for r in by_disease["rows"] if r["key"] == analytics.UTERINE)
     assert uterine["checked"] == 1  # первое осеменение Ромашки — через 60 дней после эндометрита
     technicians = next(b for b in data["breakdowns"] if b["key"] == "technician")
     assert {r["value"] for r in technicians["rows"]} == {"Ахметов Б.", "Сейткали Н."}
