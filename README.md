@@ -30,8 +30,8 @@
 
 ```
 backend/    FastAPI + SQLAlchemy (SQLite локально, PostgreSQL для пилота)
-frontend/   (в работе)
-docker-compose.yml  PostgreSQL + backend
+frontend/   React + TypeScript + Vite: паспорт, роли, быстрый ввод, дашборд (см. frontend/README.md)
+docker-compose.yml  PostgreSQL + backend + frontend
 ```
 
 ## Быстрый старт

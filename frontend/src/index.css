@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; }
+html, body { background: #f4f8fb; color: #0f2440; }
+body { font-family: Inter, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+
+@layer components {
+  .card { @apply bg-white rounded-2xl border border-line; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 h-11 font-semibold text-sm transition active:scale-[.98] disabled:opacity-50 disabled:pointer-events-none; }
+  .btn-primary { @apply btn bg-ink text-white hover:bg-ink-2; }
+  .btn-sky { @apply btn bg-sky text-white hover:bg-sky-600; }
+  .btn-ghost { @apply btn bg-white border border-line text-ink hover:bg-paper; }
+  .input { @apply w-full h-12 rounded-xl border border-line bg-white px-4 text-base outline-none focus:border-sky focus:ring-4 focus:ring-sky-100; }
+  .label { @apply block text-xs font-semibold uppercase tracking-wide text-ink-3 mb-1.5; }
+  .chip { @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold; }
+  .eyebrow { @apply text-[11px] font-semibold uppercase tracking-[.14em] text-sky-600; }
+  .mrz { @apply font-mono font-bold tracking-[.18em] text-ink whitespace-nowrap overflow-hidden; }
+}
+
+.stamp {
+  border: 3px solid #c8364b; color: #c8364b; border-radius: 10px;
+  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3.5px #c8364b;
+  transform: rotate(-2deg);
+}
+.stamp-round {
+  border: 3px solid currentColor; border-radius: 9999px;
+  box-shadow: inset 0 0 0 4px #fff, inset 0 0 0 5.5px currentColor;
+}
+.guilloche {
+  background-image: repeating-radial-gradient(circle at 85% 30%, transparent 0 9px, rgba(0,174,239,.07) 9px 10px);
+}
+
+@media print {
+  .no-print { display: none !important; }
+  html, body { background: #fff; }
+  @page { size: A4; margin: 12mm; }
+}

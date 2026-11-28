@@ -24,7 +24,16 @@ services:
       db:
         condition: service_healthy
 
-  # frontend: добавить, когда будет готов (build: ./frontend, ports: "5173:80")
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # адрес API, как его видит браузер пользователя (для телефонов — IP сервера в сети фермы)
+        VITE_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
 
 volumes:
   pgdata:
