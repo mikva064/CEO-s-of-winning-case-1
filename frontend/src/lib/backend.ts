@@ -28,7 +28,7 @@ export async function http<T>(path: string, init: RequestInit = {}): Promise<T> 
   const res = await fetch(API + path, {
     ...init,
     headers: {
-      ...(init.body && !(init.body instanceof URLSearchParams) ? { 'Content-Type': 'application/json' } : {}),
+      ...(init.body && !(init.body instanceof URLSearchParams) && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
       'Accept-Language': localStorage.getItem('kp.lang') || 'ru',
       ...(s?.token ? { Authorization: `Bearer ${s.token}` } : {}),
       ...init.headers,

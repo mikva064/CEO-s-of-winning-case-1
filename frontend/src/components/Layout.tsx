@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Home, Search, PlusCircle, BarChart3, FileSpreadsheet, History, LogOut } from 'lucide-react'
+import { Home, Search, PlusCircle, BarChart3, FileSpreadsheet, History, LogOut, Bot } from 'lucide-react'
 import { useSession } from '../lib/session'
 import { ROLES } from '../lib/roles'
 import { isMock } from '../lib/api'
@@ -28,6 +28,7 @@ export default function Layout() {
     session.role !== 'manager' && { to: '/', label: 'Главная', Icon: Home, end: true },
     { to: '/search', label: 'Поиск', Icon: Search },
     canAdd && { to: '/entry', label: 'Внести', Icon: PlusCircle, primary: true },
+    !isMock && { to: '/assistant', label: 'Ассистент', Icon: Bot },
     (session.role === 'manager' || session.role === 'zootech') && { to: '/herd', label: 'Стадо', Icon: BarChart3 },
     { to: '/journal', label: 'Журнал', Icon: History },
     session.role === 'manager' && { to: '/import', label: 'Импорт', Icon: FileSpreadsheet },

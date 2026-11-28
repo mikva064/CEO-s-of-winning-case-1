@@ -11,6 +11,7 @@ import ImportPage from './pages/Import'
 import PrintPassport from './pages/PrintPassport'
 import Verify from './pages/Verify'
 import Journal from './pages/Journal'
+import Assistant from './pages/Assistant'
 
 function Protected({ children }: { children: JSX.Element }) {
   const { session } = useSession()
@@ -35,6 +36,7 @@ export default function App() {
           <Route path="herd" element={<Herd />} />
           <Route path="import" element={<ImportPage />} />
           <Route path="journal" element={<Journal />} />
+          <Route path="assistant" element={<Assistant />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

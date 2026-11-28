@@ -39,5 +39,14 @@ class Settings(BaseSettings):
     pdf_font_path: str | None = None
     pdf_font_bold_path: str | None = None
 
+    # ИИ-ассистент: локальная языковая модель через Ollama (данные фермы никуда не уходят)
+    ollama_url: str = "http://localhost:11434"
+    llm_model: str = "qwen2.5:7b"
+    llm_timeout_seconds: float = 120
+    # Распознавание речи: faster-whisper (tiny/base/small/medium). Модель скачивается при первом запуске
+    whisper_model: str = "small"
+    whisper_device: str = "cpu"  # cpu | cuda (для cuda нужны библиотеки CUDA 12 и cuDNN 9)
+    whisper_dir: str = "./models/whisper"
+
 
 settings = Settings()

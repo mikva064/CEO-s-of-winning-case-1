@@ -706,3 +706,57 @@ class AnalyticsOverview(BaseModel):
     mastitis_medium: int
     mastitis_evidence: MastitisEvidence
     insights: list[Insight]
+
+
+# ---------- ИИ-ассистент ----------
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=4000)
+
+
+class AssistantRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=20)
+
+
+class DraftField(BaseModel):
+    label: str
+    value: str
+
+
+class RecordDraft(BaseModel):
+    """Черновик записи. Ассистент ничего не сохраняет сам: человек проверяет и нажимает «Сохранить»,
+    после чего фронтенд отправляет `payload` в обычный эндпоинт журнала (с проверкой роли и журналом изменений)."""
+
+    kind: str
+    title: str
+    method: Literal["POST", "PATCH"]
+    endpoint: str
+    payload: dict[str, Any]
+    animal: AnimalShort
+    fields: list[DraftField]
+    warnings: list[str] = Field(default_factory=list)
+
+
+class AssistantReply(BaseModel):
+    reply: str
+    drafts: list[RecordDraft] = Field(default_factory=list)
+    animals: list[AnimalShort] = Field(default_factory=list, description="Животные, о которых шла речь (для ссылок на паспорт)")
+    tools_used: list[str] = Field(default_factory=list)
+    model: str
+
+
+class AssistantStatus(BaseModel):
+    llm_ready: bool
+    model: str
+    model_installed: bool
+    speech_ready: bool
+    speech_model: str
+
+
+class Transcript(BaseModel):
+    text: str
+    language: str
+    seconds: float

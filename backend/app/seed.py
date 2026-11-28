@@ -151,7 +151,8 @@ class Seeder:
         self.add(Insemination(animal_id=zorka.id, date=ago(115), bull_id=kyran.id, technician="Ахметов Б.", detection_method="синхронизация", ultrasound_date=ago(82), ultrasound_result=UltrasoundResult.pregnant), "zootech")
         self.add(VetEvent(animal_id=zorka.id, date=ago(75), event="Вакцинация против ящура", product="Вакцина против ящура инактив. (О, А, Азия-1)", batch="21-22", performed_by="Жумабаев Е."), "vet")
         # Пропущена одна контрольная дойка (между 120 и 60 днями назад)
-        self.milk_tests(zorka, ago(190), [175, 145, 120, 60, 30], base=31)
+        # Промежуток 120 → 55 дней (65 > 62) при любой сегодняшней дате включает целый месяц без дойки
+        self.milk_tests(zorka, ago(190), [175, 145, 120, 55, 25], base=31)
 
         # 1002 Бурёнка — дочь Зорьки, первотёлка, сейчас на лечении (молоко не сдавать)
         burenka = self.animal(

@@ -8,3 +8,5 @@ import_report.json
 node_modules/
 dist/
 .claude/
+# модели распознавания речи (скачиваются при первом запуске)
+backend/models/

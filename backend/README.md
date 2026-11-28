@@ -263,6 +263,9 @@ app/
 | `GET /api/herd/milk-trend?months=` | удой, жир, белок и соматика по месяцам; месяцы без лаборатории и без доек |
 | `GET /api/analytics/overview`, `/reproduction`, `/repeat-breeders`, `/mastitis-risk` | аналитика (см. раздел выше) |
 | `GET /api/breeding/animals/{id}/bulls`, `/plan`, `/inbreeding` | подбор быка без родства (см. раздел выше) |
+| `POST /api/assistant/chat` | ИИ-ассистент: ответ по данным базы и черновики записей (не сохраняет) |
+| `POST /api/assistant/transcribe` | голос → текст (faster-whisper на сервере) |
+| `GET /api/assistant/status` | запущена ли модель (Ollama) и распознавание речи |
 | `GET /api/groups`, `GET /api/bulls` | справочники |
 | `GET /api/audit?animal_id=` | журнал изменений (руководитель, админ) |
 | `POST /api/import/excel?dry_run=` | загрузка книги Excel (админ) → отчёт |
