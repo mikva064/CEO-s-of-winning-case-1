@@ -187,13 +187,21 @@ export function refs() {
   return refCache
 }
 
+type BMilkMonth = { month: string; tests: number; avg_milk_kg: number | null; avg_scc: number | null; high_scc_share: number | null; lab_tests: number }
+
 export async function herd(): Promise<HerdStats> {
-  const [s, r, overview, imp] = await Promise.all([
+  const [s, r, overview, imp, trend] = await Promise.all([
     http<any>('/api/herd/summary'),
     refs(),
     http<any>('/api/analytics/overview').catch(() => null),
     http<any>('/api/import/last').catch(() => null),
+    http<{ months: BMilkMonth[] }>('/api/herd/milk-trend').catch(() => null),
   ])
+  // Месяцы совсем без контрольных доек на графике не показываем (как в автономном режиме)
+  const milkTrend = (trend?.months ?? []).filter(m => m.tests > 0).map(m => ({
+    month: m.month, tests: m.tests, avgMilk: m.avg_milk_kg ?? 0, avgScc: m.avg_scc,
+    highSccShare: m.high_scc_share, labTests: m.lab_tests,
+  }))
   const groups: GroupStat[] = (s.by_group as any[])
     .map(g => ({ group: g.group_name, category: categoryOf(g.group_name), count: g.total, female: g.females, pregnant: g.pregnant, withWarnings: g.incomplete, withdrawal: 0, avgMilk: null }))
     .sort((x, y) => CAT_ORDER.indexOf(x.category) - CAT_ORDER.indexOf(y.category))
@@ -211,7 +219,7 @@ export async function herd(): Promise<HerdStats> {
       pregnant: s.repro.pregnant, withdrawal: s.under_milk_withdrawal, incomplete: s.incomplete_animals,
       totalEver: Object.values(s.by_status as Record<string, number>).reduce((n, x) => n + x, 0),
     },
-    groups, milkTrend: [], disposals12m: [], warningCounts: s.issues_by_code,
+    groups, milkTrend, disposals12m: [], warningCounts: s.issues_by_code,
     importReport,
     unresolved: imp ? ((imp.problems?.['Кличка неоднозначна — нужен номер']?.examples ?? []) as any[]).map(e => ({ sheet: e.sheet, date: '', animal: e.message, what: '', author: '', candidates: [] })) : [],
     importProblems: imp ? Object.entries(imp.problems as Record<string, { count: number; examples: { message: string }[] }>).map(([title, v]) => ({ title, count: v.count, examples: v.examples.slice(0, 5).map(x => x.message) })) : [],

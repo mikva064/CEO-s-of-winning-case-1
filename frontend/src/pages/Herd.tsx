@@ -17,6 +17,7 @@ export const WARNING_LABELS: Record<string, string> = {
   inzh_invalid: 'Нет ИНЖ / неверный формат',
   inzh_duplicate: 'Один ИНЖ у нескольких животных',
   duplicate: 'Дубль записи',
+  duplicate_record: 'Дубль записи',
   milk_zero: 'Удой 0 кг',
   not_in_registry: 'Нет в реестре',
   no_disposal_act: 'Выбыло без акта',
@@ -38,6 +39,7 @@ export const WARNING_LABELS: Record<string, string> = {
 const BACKEND_LEVEL: Record<string, string> = {
   no_inzh: 'high', status_without_disposal: 'medium', disposal_but_in_herd: 'high', milk_test_gap: 'high',
   pregnancy_result_missing: 'medium', calving_without_insemination: 'medium', no_mother: 'medium', no_father: 'medium',
+  positive_test: 'high', duplicate_record: 'medium',
 }
 
 function Tip({ active, payload, unit }: { active?: boolean; payload?: { payload: Record<string, number | string>; value: number }[]; unit: string }) {
