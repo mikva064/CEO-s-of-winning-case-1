@@ -4,6 +4,7 @@
  */
 import type { AnimalDetail, AnimalEvent, AnimalSummary, Bull, GroupStat, HerdStats, NewEvent, Role, Warning } from './types'
 import { daysBetween, fmtDate } from './format'
+import { tr } from './i18n'
 
 const RAW_API = (import.meta.env.VITE_API_URL as string | undefined) || ''
 // «/» — бэкенд на том же адресе, что и страница (через прокси dev-сервера или nginx)
@@ -72,13 +73,13 @@ interface BBull { id: number; code: string | null; name: string; breed?: string 
 interface BIssue { code: string; severity: 'error' | 'warning' | 'info'; message: string }
 
 const STATUS_RU: Record<string, [string, string]> = {
-  in_herd: ['в стаде', 'в стаде'], sold: ['продана', 'продан'], culled: ['выбракована', 'выбракован'],
-  dead: ['пала', 'пал'], disposed: ['выбыла', 'выбыл'],
+  in_herd: [tr('в стаде'), tr('в стаде')], sold: [tr('продана'), tr('продан')], culled: [tr('выбракована'), tr('выбракован')],
+  dead: [tr('пала'), tr('пал')], disposed: [tr('выбыла'), tr('выбыл')],
 }
 const LEVEL: Record<string, Warning['level']> = { error: 'high', warning: 'medium', info: 'info' }
 const KIND_RU: Record<string, string> = { sale: 'продажа', cull: 'выбраковка', death: 'гибель' }
 const KIND_TO: (ru: string) => string = ru => (ru.includes('гибель') ? 'death' : ru.includes('выбраков') ? 'cull' : 'sale')
-const UZI_RU: Record<string, string> = { pregnant: 'стельная', open: 'яловая' }
+const UZI_RU: Record<string, string> = { pregnant: 'стельная', open: 'яловая' }  // значения формы; на экран — через tr()
 const SEX_RU: Record<string, string> = { female: 'тёлочка', male: 'бычок' }
 
 export function toSummary(a: BAnimal, extra: Partial<AnimalSummary> = {}): AnimalSummary {
@@ -117,43 +118,43 @@ export async function passport(id: string): Promise<AnimalDetail & { asOf: strin
   const ev: AnimalEvent[] = []
   const push = (e: Omit<AnimalEvent, 'id'> & { id: string }) => ev.push(e as AnimalEvent)
 
-  if (a.birth_date) push({ id: `birth-${a.id}`, date: a.birth_date, type: 'birth', title: 'Рождение', source: 'Реестр', origin: a.origin, motherInv: p.mother?.inv_number, fatherName: p.father?.name })
-  if (a.arrival_date) push({ id: `arrival-${a.id}`, date: a.arrival_date, type: 'arrival', title: 'Поступление на комплекс', source: 'Реестр', origin: a.origin, countryNo: a.origin_country_number })
+  if (a.birth_date) push({ id: `birth-${a.id}`, date: a.birth_date, type: 'birth', title: tr('Рождение'), source: tr('Реестр'), origin: a.origin, motherInv: p.mother?.inv_number, fatherName: p.father?.name })
+  if (a.arrival_date) push({ id: `arrival-${a.id}`, date: a.arrival_date, type: 'arrival', title: tr('Поступление на комплекс'), source: tr('Реестр'), origin: a.origin, countryNo: a.origin_country_number })
   for (const i of p.inseminations) push({
-    id: `inseminations-${i.id}`, entityId: i.id, date: i.date, type: 'insemination', title: 'Осеменение', author: i.technician, role: 'техник-осеменатор', source: 'Журнал осеменений',
+    id: `inseminations-${i.id}`, entityId: i.id, date: i.date, type: 'insemination', title: tr('Осеменение'), author: i.technician, role: tr('техник-осеменатор'), source: tr('Журнал осеменений'),
     bull: i.bull?.name ?? i.bull_raw, bullCode: i.bull?.code, sexed: !!i.sexed_semen, method: i.detection_method,
     uziDate: i.ultrasound_date, uziResult: i.ultrasound_result ? UZI_RU[i.ultrasound_result] : null,
   })
   for (const c of p.calvings) push({
-    id: `calvings-${c.id}`, date: c.date, type: 'calving', role: 'оператор', source: 'Журнал отёлов',
-    title: `Отёл, ${SEX_RU[c.calf_sex] ?? 'пол не указан'}${c.calf_weight_kg ? ` ${c.calf_weight_kg} кг` : ''}`,
+    id: `calvings-${c.id}`, date: c.date, type: 'calving', role: tr('оператор'), source: tr('Журнал отёлов'),
+    title: tr('Отёл') + ', ' + (SEX_RU[c.calf_sex] ? tr(SEX_RU[c.calf_sex]) : tr('пол не указан')) + (c.calf_weight_kg ? ` ${c.calf_weight_kg} ${tr('кг')}` : ''),
     lactation: c.lactation_number, course: c.ease, calfSex: SEX_RU[c.calf_sex], calfWeight: c.calf_weight_kg,
     calfInv: c.calf?.inv_number, calfId: c.calf_id != null ? String(c.calf_id) : null, note: c.note,
   })
   for (const l of p.lactations) for (const t of l.tests) push({
-    id: `milk_tests-${t.id}`, date: t.date, type: 'milk', title: `Контрольная дойка: ${t.milk_kg} кг`, role: 'оператор', source: 'Система доения + лаборатория',
+    id: `milk_tests-${t.id}`, date: t.date, type: 'milk', title: tr('Контрольная дойка: {n} кг', { n: t.milk_kg }), role: tr('оператор'), source: tr('Система доения + лаборатория'),
     milk: t.milk_kg, fat: t.fat_pct, protein: t.protein_pct, scc: t.scc_thousand, dim: t.dim, lactation: l.number,
   })
   for (const t of p.treatments) push({
-    id: `treatments-${t.id}`, date: t.date, type: 'treatment', title: t.diagnosis, author: t.veterinarian, role: 'ветврач', source: 'Ветжурнал',
+    id: `treatments-${t.id}`, date: t.date, type: 'treatment', title: tr(t.diagnosis), author: t.veterinarian, role: tr('ветврач'), source: tr('Ветжурнал'),
     diagnosis: t.diagnosis, drug: t.drug, dose: t.dose, route: t.route, courseDays: t.course_days, milkWithdrawalDays: t.milk_withdrawal_days, withdrawalUntil: t.milk_withdrawal_until,
   })
   for (const v of p.vet_events) push({
-    id: `vet_events-${v.id}`, date: v.date, type: 'vet', title: v.event, author: v.performed_by, role: 'ветврач', source: 'Ветмероприятия',
+    id: `vet_events-${v.id}`, date: v.date, type: 'vet', title: tr(v.event), author: v.performed_by, role: tr('ветврач'), source: tr('Ветмероприятия'),
     drug: v.product, series: v.batch, result: v.result,
   })
   for (const m of p.movements) push({
-    id: `movements-${m.id}`, date: m.date, type: 'move', title: `Перевод: ${m.from_group?.name ?? '—'} → ${m.to_group?.name ?? '—'}`, role: 'бригадир', source: 'Перемещения',
+    id: `movements-${m.id}`, date: m.date, type: 'move', title: tr('Перевод: {from} → {to}', { from: m.from_group?.name ?? '—', to: m.to_group?.name ?? '—' }), role: tr('бригадир'), source: tr('Перемещения'),
     fromGroup: m.from_group?.name, toGroup: m.to_group?.name, reason: m.reason,
   })
   if (p.disposal) push({
-    id: `disposals-${p.disposal.id}`, date: p.disposal.date, type: 'disposal', title: `Выбытие: ${KIND_RU[p.disposal.kind] ?? p.disposal.kind}`, source: 'Акт выбытия',
+    id: `disposals-${p.disposal.id}`, date: p.disposal.date, type: 'disposal', title: tr('Выбытие: {kind}', { kind: tr(KIND_RU[p.disposal.kind] ?? p.disposal.kind) }), source: tr('Акт выбытия'),
     kind: KIND_RU[p.disposal.kind], reason: p.disposal.reason, weight: p.disposal.live_weight_kg, act: p.disposal.act_number,
   })
   // журнал изменений: кто и когда внёс запись через систему
   for (const h of p.history ?? []) {
     const e = ev.find(x => x.id === `${h.entity}-${h.entity_id}`)
-    if (e && h.action === 'create') { e.author = h.user_name; e.createdAt = h.created_at; e.source = 'Внесено в системе'; e.local = daysBetween(h.created_at.slice(0, 10), new Date().toISOString().slice(0, 10)) < 1 }
+    if (e && h.action === 'create') { e.author = h.user_name; e.createdAt = h.created_at; e.source = tr('Внесено в системе'); e.local = daysBetween(h.created_at.slice(0, 10), new Date().toISOString().slice(0, 10)) < 1 }
   }
   ev.sort((x, y) => x.date.localeCompare(y.date) || (x.createdAt ? 1 : 0) - (y.createdAt ? 1 : 0))
 
@@ -248,27 +249,27 @@ export async function workLists(role: Role): Promise<WLData[]> {
   const withdrawal = async (): Promise<WLData> => {
     const r = await http<any[]>('/api/herd/milk-withdrawal')
     return {
-      key: 'wd', title: 'Молоко — не в общий танк', hint: 'Срок ожидания после лечения', icon: 'drop', tone: 'bg-[#fbe8eb] text-stamp',
-      items: r.map(x => ({ a: brief(x, { withdrawalUntil: x.until }), sub: `до ${fmtDate(x.until)} · ${x.drug ?? x.diagnosis}`, alert: true })),
+      key: 'wd', title: tr('Молоко — не в общий танк'), hint: tr('Срок ожидания после лечения'), icon: 'drop', tone: 'bg-[#fbe8eb] text-stamp',
+      items: r.map(x => ({ a: brief(x, { withdrawalUntil: x.until }), sub: tr('до {date} · {what}', { date: fmtDate(x.until), what: x.drug ?? x.diagnosis }), alert: true })),
     }
   }
   const tasks = async (days: number) => http<any[]>(`/api/herd/tasks?horizon_days=${days}`)
   const taskList = (all: any[], kind: string, key: string, title: string, hint: string, icon: string, tone: string): WLData => ({
     key, title, hint, icon, tone,
     items: all.filter(t => t.kind === kind).sort((x, y) => x.due_date.localeCompare(y.due_date))
-      .map(t => ({ a: brief(t), sub: `${t.overdue ? 'просрочено · ' : ''}${fmtDate(t.due_date)} · ${t.message}`, alert: t.overdue })),
+      .map(t => ({ a: brief(t), sub: `${t.overdue ? tr('просрочено · ') : ''}${fmtDate(t.due_date)} · ${t.message}`, alert: t.overdue })),
   })
   const mastitis = async (): Promise<WLData> => {
     const r = await http<any>('/api/analytics/mastitis-risk')
     return {
-      key: 'mast', title: 'Риск мастита — доить последними', hint: `Соматика выше ${r.thresholds?.high ?? 400} тыс. или выше 200 две дойки подряд`, icon: 'alert', tone: 'bg-[#fdf3dc] text-warn',
+      key: 'mast', title: tr('Риск мастита — доить последними'), hint: tr('Соматика выше {n} тыс. или выше 200 две дойки подряд', { n: r.thresholds?.high ?? 400 }), icon: 'alert', tone: 'bg-[#fdf3dc] text-warn',
       items: (r.items as any[]).filter(x => x.level === 'high').map(x => ({ a: brief(x), sub: x.reason, alert: true })),
     }
   }
   const repeat = async (): Promise<WLData> => {
     const r = await http<any>('/api/analytics/repeat-breeders')
     return {
-      key: 'rep', title: '3+ неудачных осеменения подряд', hint: `Кандидатов на выбраковку: ${r.cull_candidates}`, icon: 'calendar', tone: 'bg-[#fdf3dc] text-warn',
+      key: 'rep', title: tr('3+ неудачных осеменения подряд'), hint: tr('Кандидатов на выбраковку: {n}', { n: r.cull_candidates }), icon: 'calendar', tone: 'bg-[#fdf3dc] text-warn',
       items: (r.items as any[]).map(x => ({ a: brief(x), sub: x.recommendation, alert: x.cull_candidate })),
     }
   }
@@ -276,19 +277,19 @@ export async function workLists(role: Role): Promise<WLData[]> {
     const { groups } = await refs()
     const g = groups.find(x => x.name.toLowerCase().includes('госпит'))
     const r = g ? await http<{ items: BAnimal[] }>(`/api/animals?group_id=${g.id}&status=in_herd&limit=200`) : { items: [] }
-    return { key: 'hosp', title: 'В госпитале', hint: 'Текущая группа «Госпиталь»', icon: 'hospital', tone: 'bg-[#fbe8eb] text-stamp', items: r.items.map(a => ({ a: toSummary(a), sub: a.breed ?? '' })) }
+    return { key: 'hosp', title: tr('В госпитале'), hint: tr('Текущая группа «Госпиталь»'), icon: 'hospital', tone: 'bg-[#fbe8eb] text-stamp', items: r.items.map(a => ({ a: toSummary(a), sub: a.breed ?? '' })) }
   }
   switch (role) {
     case 'operator': {
       const t = await tasks(14)
-      return Promise.all([withdrawal(), mastitis(), Promise.resolve(taskList(t, 'expected_calving', 'calv', 'Отёл в ближайшие 14 дней', 'Перевести в родильное отделение', 'baby', 'bg-[#fbe9f1] text-[#d0679a]'))])
+      return Promise.all([withdrawal(), mastitis(), Promise.resolve(taskList(t, 'expected_calving', 'calv', tr('Отёл в ближайшие 14 дней'), tr('Перевести в родильное отделение'), 'baby', 'bg-[#fbe9f1] text-[#d0679a]'))])
     }
     case 'zootech': {
       const t = await tasks(30)
       return Promise.all([
-        taskList(t, 'expected_calving', 'calv', 'Отёл в ближайшие 30 дней', 'По осеменению и УЗИ', 'baby', 'bg-[#fbe9f1] text-[#d0679a]'),
-        taskList(t, 'pregnancy_check', 'uzi', 'Ждут УЗИ на стельность', 'После осеменения', 'scan', 'bg-[#eeeafc] text-[#6a4ce2]'),
-        taskList(t, 'dry_off', 'dry', 'Запуск в сухостой', 'За 60 дней до отёла', 'calendar', 'bg-sky-50 text-sky-600'),
+        taskList(t, 'expected_calving', 'calv', tr('Отёл в ближайшие 30 дней'), tr('По осеменению и УЗИ'), 'baby', 'bg-[#fbe9f1] text-[#d0679a]'),
+        taskList(t, 'pregnancy_check', 'uzi', tr('Ждут УЗИ на стельность'), tr('После осеменения'), 'scan', 'bg-[#eeeafc] text-[#6a4ce2]'),
+        taskList(t, 'dry_off', 'dry', tr('Запуск в сухостой'), tr('За 60 дней до отёла'), 'calendar', 'bg-sky-50 text-sky-600'),
         repeat(),
       ])
     }
@@ -316,14 +317,14 @@ export async function addEvent(animalId: string, e: NewEvent, opts: { allowRelat
     }); break
     case 'uzi': {
       const ref = String(e.refId || '').replace('inseminations-', '')
-      if (!ref) throw new Error('Не найдено осеменение для УЗИ')
+      if (!ref) throw new Error(tr('Не найдено осеменение для УЗИ'))
       await http(`/api/inseminations/${ref}`, { method: 'PATCH', body: JSON.stringify({ ultrasound_date: e.date, ultrasound_result: e.uziResult === 'стельная' ? 'pregnant' : 'open' }) })
       break
     }
     case 'move': {
       const to = groups.find(g => g.name === e.toGroup)
       const from = groups.find(g => g.name === e.fromGroup)
-      if (!to) throw new Error(`Группа «${e.toGroup}» не найдена в справочнике`)
+      if (!to) throw new Error(tr('Группа «{group}» не найдена в справочнике', { group: e.toGroup }))
       await post('/api/movements', { to_group_id: to.id, from_group_id: from?.id ?? null, reason: e.reason || null }); break
     }
     case 'treatment': await post('/api/treatments', {
@@ -341,8 +342,8 @@ export async function bullOptions(animalId: string): Promise<BullOption[]> {
   const recCode = r.recommended?.bull?.code
   return (r.options as any[]).map(o => ({
     id: o.bull.id, code: o.bull.code, name: o.bull.name, breed: o.bull.breed, allowed: o.allowed, recommended: o.bull.code === recCode, risk: o.risk,
-    note: [o.relation ? `родство: ${o.relation_label ?? o.relation}, инбридинг ${o.inbreeding_pct}%` : null, o.conception_rate_pct != null ? `стельность ${o.conception_rate_pct}%` : null,
-      o.daughters_milk_diff_kg != null ? `дочери ${o.daughters_milk_diff_kg > 0 ? '+' : ''}${o.daughters_milk_diff_kg} кг` : null, o.beef_bull ? 'мясная порода' : null].filter(Boolean).join(' · '),
+    note: [o.relation ? tr('родство: {rel}, инбридинг {pct}%', { rel: o.relation_label ?? o.relation, pct: o.inbreeding_pct }) : null, o.conception_rate_pct != null ? tr('стельность {pct}%', { pct: o.conception_rate_pct }) : null,
+      o.daughters_milk_diff_kg != null ? tr('дочери {diff} кг', { diff: `${o.daughters_milk_diff_kg > 0 ? '+' : ''}${o.daughters_milk_diff_kg}` }) : null, o.beef_bull ? tr('мясная порода') : null].filter(Boolean).join(' · '),
   }))
 }
 

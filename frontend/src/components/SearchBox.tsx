@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { Search, X } from 'lucide-react'
 import { api } from '../lib/api'
 import type { AnimalSummary } from '../lib/types'
+import { tr } from '../lib/i18n'
+
 
 interface Props {
   onPick?: (a: AnimalSummary) => void
@@ -50,7 +52,7 @@ export default function SearchBox({ onPick, autoFocus, big, placeholder, inHerdO
         className={`input pl-11 pr-10 ${big ? 'h-14 text-lg' : 'h-10 text-sm'}`}
         value={q}
         autoFocus={autoFocus}
-        placeholder={placeholder ?? 'Инв. №, ИНЖ или кличка'}
+        placeholder={placeholder ?? tr('Инв. №, ИНЖ или кличка')}
         onChange={e => { setQ(e.target.value); setOpen(true) }}
         onFocus={() => setOpen(true)}
         onKeyDown={e => {
@@ -66,21 +68,21 @@ export default function SearchBox({ onPick, autoFocus, big, placeholder, inHerdO
         autoComplete="off"
       />
       {q && (
-        <button className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink" onClick={() => setQ('')} aria-label="Очистить">
+        <button className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink" onClick={() => setQ('')} aria-label={tr("Очистить")}>
           <X size={18} />
         </button>
       )}
       {open && q.trim() && (
         <div className="absolute z-40 mt-2 w-full card shadow-xl overflow-hidden max-h-[60vh] overflow-y-auto">
-          {res.length === 0 && <div className="px-4 py-3 text-sm text-ink-3">Ничего не найдено</div>}
+          {res.length === 0 && <div className="px-4 py-3 text-sm text-ink-3">{tr("Ничего не найдено")}</div>}
           {res.map((a, i) => (
             <button key={a.id} onMouseEnter={() => setHi(i)} onClick={() => pick(a)}
               className={`w-full text-left px-4 py-2.5 flex items-center gap-3 border-b border-line last:border-0 ${i === hi ? 'bg-sky-50' : ''}`}>
               <span className="font-mono font-bold w-12 shrink-0">{a.inv ?? '—'}</span>
               <span className="min-w-0 flex-1">
-                <span className="font-semibold">{a.name ?? 'без клички'}</span>
+                <span className="font-semibold">{a.name ?? tr("без клички")}</span>
                 <span className="block text-xs text-ink-3 font-mono truncate">
-                  {a.inzh ?? a.inzhRaw ?? '—'} · {a.birth?.slice(0, 4) ?? '?'} г.р. · {a.inHerd ? a.group ?? 'в стаде' : a.status}
+                  {a.inzh ?? a.inzhRaw ?? '—'} · {a.birth?.slice(0, 4) ?? '?'} {tr("г.р. ·")} {a.inHerd ? a.group ?? tr("в стаде") : a.status}
                 </span>
               </span>
             </button>

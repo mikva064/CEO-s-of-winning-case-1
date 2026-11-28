@@ -5,6 +5,8 @@ import type { AnimalEvent, EventType } from '../lib/types'
 import { EVENT_META } from '../lib/roles'
 import { useSession } from '../lib/session'
 import { fmtDate, fmtDateTime } from '../lib/format'
+import { tr } from '../lib/i18n'
+
 
 function Details({ e }: { e: AnimalEvent }) {
   const parts: React.ReactNode[] = []
@@ -12,51 +14,51 @@ function Details({ e }: { e: AnimalEvent }) {
   switch (e.type) {
     case 'birth':
       if (v('origin')) parts.push(v('origin'))
-      if (v('motherInv')) parts.push(<>мать инв. {v('motherInv')}</>)
-      if (v('fatherName')) parts.push(<>отец {v('fatherName')}</>)
+      if (v('motherInv')) parts.push(<>{tr("мать инв.")} {v('motherInv')}</>)
+      if (v('fatherName')) parts.push(<>{tr("отец")} {v('fatherName')}</>)
       break
     case 'arrival':
       parts.push(v('origin'))
       if (v('countryNo')) parts.push(<span className="font-mono">{v('countryNo')}</span>)
       break
     case 'move':
-      if (v('reason')) parts.push(<>основание: {v('reason')}</>)
+      if (v('reason')) parts.push(<>{tr("основание:")} {v('reason')}</>)
       break
     case 'insemination':
-      parts.push(<>бык <b>{v('bull') ?? '—'}</b>{v('bullCode') ? <span className="font-mono text-ink-3"> {v('bullCode')}</span> : null}</>)
-      if (e.sexed) parts.push('сексированное семя')
-      if (v('method')) parts.push(v('method'))
-      if (v('uziResult')) parts.push(<span className={`chip ${v('uziResult') === 'стельная' ? 'bg-[#e3f5e7] text-ok' : 'bg-paper-2 text-ink-2'}`}>УЗИ {fmtDate(v('uziDate') as string)}: {v('uziResult')}</span>)
-      else parts.push(<span className="chip bg-[#fdf3dc] text-warn">УЗИ нет</span>)
+      parts.push(<>{tr("бык")} <b>{v('bull') ?? '—'}</b>{v('bullCode') ? <span className="font-mono text-ink-3"> {v('bullCode')}</span> : null}</>)
+      if (e.sexed) parts.push(tr("сексированное семя"))
+      if (v('method')) parts.push(tr(String(v('method'))))
+      if (v('uziResult')) parts.push(<span className={`chip ${v('uziResult') === 'стельная' ? 'bg-[#e3f5e7] text-ok' : 'bg-paper-2 text-ink-2'}`}>{tr("УЗИ")} {fmtDate(v('uziDate') as string)}: {tr(String(v('uziResult')))}</span>)
+      else parts.push(<span className="chip bg-[#fdf3dc] text-warn">{tr("УЗИ нет")}</span>)
       break
     case 'uzi':
       break
     case 'calving':
-      if (v('lactation') != null) parts.push(<>{v('lactation')}-я лактация</>)
-      if (v('course')) parts.push(<>ход: {v('course')}</>)
-      if (v('calfId')) parts.push(<Link className="text-sky-600 font-semibold hover:underline" to={`/a/${encodeURIComponent(String(v('calfId')))}`}>телёнок инв. {v('calfInv')} →</Link>)
-      else if (v('calfInv')) parts.push(<>телёнок инв. {v('calfInv')}</>)
+      if (v('lactation') != null) parts.push(<>{v('lactation')}{tr("-я лактация")}</>)
+      if (v('course')) parts.push(<>{tr("ход:")} {tr(String(v('course')))}</>)
+      if (v('calfId')) parts.push(<Link className="text-sky-600 font-semibold hover:underline" to={`/a/${encodeURIComponent(String(v('calfId')))}`}>{tr("телёнок инв.")} {v('calfInv')} →</Link>)
+      else if (v('calfInv')) parts.push(<>{tr("телёнок инв.")} {v('calfInv')}</>)
       if (v('note')) parts.push(<b className="text-stamp">{v('note')}</b>)
       break
     case 'milk':
-      parts.push(<>жир {v('fat') ?? '—'}%</>, <>белок {v('protein') ?? '—'}%</>,
+      parts.push(<>{tr("жир")} {v('fat') ?? '—'}%</>, <>{tr("белок")} {v('protein') ?? '—'}%</>,
         <span className={Number(v('scc')) > 200 ? 'text-stamp font-semibold' : ''}>SCC {v('scc') ?? '—'}</span>)
-      if (v('dim') != null) parts.push(<>день {v('dim')}</>)
+      if (v('dim') != null) parts.push(<>{tr("день")} {v('dim')}</>)
       break
     case 'treatment':
       parts.push(<><b>{v('drug')}</b> {v('dose')} {v('route')}</>)
-      if (v('courseDays')) parts.push(<>курс {v('courseDays')} дн.</>)
-      if (Number(v('milkWithdrawalDays')) > 0) parts.push(<span className="chip bg-[#fbe8eb] text-stamp">молоко не сдавать до {fmtDate(v('withdrawalUntil') as string)}</span>)
+      if (v('courseDays')) parts.push(<>{tr("курс")} {v('courseDays')} {tr("дн.")}</>)
+      if (Number(v('milkWithdrawalDays')) > 0) parts.push(<span className="chip bg-[#fbe8eb] text-stamp">{tr("молоко не сдавать до")} {fmtDate(v('withdrawalUntil') as string)}</span>)
       break
     case 'vet':
       if (v('drug')) parts.push(v('drug'))
-      if (v('series')) parts.push(<>серия {v('series')}</>)
-      if (v('result')) parts.push(<span className={`chip ${v('result') === 'положительно' ? 'bg-stamp text-white' : 'bg-[#e3f5e7] text-ok'}`}>{v('result')}</span>)
+      if (v('series')) parts.push(<>{tr("серия")} {v('series')}</>)
+      if (v('result')) parts.push(<span className={`chip ${v('result') === 'положительно' ? 'bg-stamp text-white' : 'bg-[#e3f5e7] text-ok'}`}>{tr(String(v('result')))}</span>)
       break
     case 'disposal':
       parts.push(v('reason'))
-      if (v('weight')) parts.push(<>{v('weight')} кг</>)
-      if (v('act')) parts.push(<>акт № {v('act')}</>)
+      if (v('weight')) parts.push(<>{v('weight')} {tr("кг")}</>)
+      if (v('act')) parts.push(<>{tr("акт №")} {v('act')}</>)
       break
   }
   const items = parts.filter(Boolean)
@@ -98,10 +100,10 @@ export default function Timeline({ events }: { events: AnimalEvent[] }) {
             </button>
           )
         })}
-        <button onClick={() => setDesc(!desc)} className="chip border border-line text-ink-2 ml-auto">{desc ? 'Сначала новые' : 'С рождения'}</button>
+        <button onClick={() => setDesc(!desc)} className="chip border border-line text-ink-2 ml-auto">{desc ? tr("Сначала новые") : tr("С рождения")}</button>
       </div>
       {hidden > 0 && (
-        <div className="mx-5 mb-3 text-xs text-ink-3 flex items-center gap-1.5"><EyeOff size={13} />Скрыто для вашей роли: {hidden} записей</div>
+        <div className="mx-5 mb-3 text-xs text-ink-3 flex items-center gap-1.5"><EyeOff size={13} />{tr("Скрыто для вашей роли:")} {hidden} {tr("записей")}</div>
       )}
       <div className="px-5 pb-5">
         {byYear.map(([y, evs]) => (
@@ -117,15 +119,15 @@ export default function Timeline({ events }: { events: AnimalEvent[] }) {
                       <div className="flex items-baseline gap-2 flex-wrap">
                         <span className="text-xs font-mono text-ink-3 w-[74px] shrink-0">{fmtDate(e.date)}</span>
                         <span className="font-semibold">{e.title}</span>
-                        {e.local && <span className="chip bg-sky text-white"><Sparkles size={11} />новая запись</span>}
-                        {e.duplicate && <span className="chip bg-[#fdf3dc] text-warn"><Copy size={11} />дубль</span>}
-                        {e.inferred && <span className="chip bg-paper-2 text-ink-2">восстановлено</span>}
+                        {e.local && <span className="chip bg-sky text-white"><Sparkles size={11} />{tr("новая запись")}</span>}
+                        {e.duplicate && <span className="chip bg-[#fdf3dc] text-warn"><Copy size={11} />{tr("дубль")}</span>}
+                        {e.inferred && <span className="chip bg-paper-2 text-ink-2">{tr("восстановлено")}</span>}
                       </div>
                       <div className="sm:pl-[82px]">
                         <Details e={e} />
                         <div className="text-[11px] text-ink-3 mt-1">
                           {[e.author, e.role, e.source].filter(Boolean).join(' · ')}
-                          {e.createdAt && <> · внесено {fmtDateTime(e.createdAt)}</>}
+                          {e.createdAt && <> {tr("· внесено")} {fmtDateTime(e.createdAt)}</>}
                         </div>
                       </div>
                     </div>
@@ -135,11 +137,11 @@ export default function Timeline({ events }: { events: AnimalEvent[] }) {
             </ol>
           </div>
         ))}
-        {!list.length && <div className="text-sm text-ink-3 py-4">Нет событий выбранных типов</div>}
+        {!list.length && <div className="text-sm text-ink-3 py-4">{tr("Нет событий выбранных типов")}</div>}
         {list.length > limit && (
           <div className="flex gap-2 pt-2">
-            <button className="btn-ghost flex-1" onClick={() => setLimit(l => l + 50)}>Показать ещё ({list.length - limit})</button>
-            <button className="btn-ghost" onClick={() => setLimit(100000)}>Всю историю</button>
+            <button className="btn-ghost flex-1" onClick={() => setLimit(l => l + 50)}>{tr("Показать ещё (")}{list.length - limit})</button>
+            <button className="btn-ghost" onClick={() => setLimit(100000)}>{tr("Всю историю")}</button>
           </div>
         )}
       </div>

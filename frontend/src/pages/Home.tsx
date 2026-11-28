@@ -12,6 +12,8 @@ import type { AnimalSummary, EventType, HerdStats } from '../lib/types'
 import { addDays, daysBetween, fmtDate } from '../lib/format'
 import { AnimalRow, Empty, Loading } from '../components/ui'
 import SearchBox from '../components/SearchBox'
+import { tr } from '../lib/i18n'
+
 
 interface WL { key: string; title: string; hint: string; Icon: typeof Milk; tone: string; items: AnimalSummary[]; sub: (a: AnimalSummary) => React.ReactNode }
 
@@ -38,11 +40,11 @@ function WorkList({ wl }: { wl: WLView }) {
         <span className="text-2xl font-extrabold tabular-nums">{wl.rows.length}</span>
       </header>
       <div className="border-t border-line">
-        {shown.length ? shown.map(r => <AnimalRow key={r.a.id} a={r.a} sub={r.sub} right={<span />} />) : <Empty>Всё сделано</Empty>}
+        {shown.length ? shown.map(r => <AnimalRow key={r.a.id} a={r.a} sub={r.sub} right={<span />} />) : <Empty>{tr("Всё сделано")}</Empty>}
       </div>
       {wl.rows.length > 6 && (
         <button onClick={() => setAll(!all)} className="w-full py-2.5 text-sm font-semibold text-sky-600 hover:bg-paper border-t border-line flex items-center justify-center gap-1">
-          {all ? 'Свернуть' : `Показать все ${wl.rows.length}`}<ChevronDown size={16} className={all ? 'rotate-180' : ''} />
+          {all ? tr("Свернуть") : tr('Показать все {n}', { n: wl.rows.length })}<ChevronDown size={16} className={all ? 'rotate-180' : ''} />
         </button>
       )}
     </section>
@@ -68,58 +70,58 @@ export default function Home() {
     const today = herd.asOf
     const herdA = animals.filter(a => a.inHerd)
     const withdrawal: WL = {
-      key: 'wd', title: 'Молоко — не в общий танк', hint: 'Идёт срок ожидания после лечения антибиотиками',
+      key: 'wd', title: tr("Молоко — не в общий танк"), hint: tr("Идёт срок ожидания после лечения антибиотиками"),
       Icon: Droplets, tone: 'bg-[#fbe8eb] text-stamp',
       items: herdA.filter(a => a.withdrawalUntil).sort((a, b) => a.withdrawalUntil!.localeCompare(b.withdrawalUntil!)),
-      sub: a => <b className="text-stamp">до {fmtDate(a.withdrawalUntil)} · {a.withdrawalDrug}</b>,
+      sub: a => <b className="text-stamp">{tr("до")} {fmtDate(a.withdrawalUntil)} · {a.withdrawalDrug}</b>,
     }
     const calving = (days: number): WL => ({
-      key: 'calv', title: `Отёл в ближайшие ${days} дней`, hint: 'По дате осеменения и УЗИ «стельная» (+280 дн.)',
+      key: 'calv', title: tr('Отёл в ближайшие {n} дней', { n: days }), hint: tr("По дате осеменения и УЗИ «стельная» (+280 дн.)"),
       Icon: Baby, tone: 'bg-[#fbe9f1] text-[#d0679a]',
       items: herdA.filter(a => a.pregnant && a.expectedCalving && a.expectedCalving <= addDays(today, days))
         .sort((a, b) => a.expectedCalving!.localeCompare(b.expectedCalving!)),
       sub: a => {
         const d = daysBetween(today, a.expectedCalving!)
-        return d < 0 ? <b className="text-stamp">просрочен на {-d} дн. ({fmtDate(a.expectedCalving)})</b> : <>ожидается {fmtDate(a.expectedCalving)} · через {d} дн.</>
+        return d < 0 ? <b className="text-stamp">{tr("просрочен на")} {-d} {tr("дн. (")}{fmtDate(a.expectedCalving)})</b> : <>{tr("ожидается")} {fmtDate(a.expectedCalving)} {tr("· через")} {d} {tr("дн.")}</>
       },
     })
     const monthStart = today.slice(0, 8) + '01'
     const noMilk: WL = {
-      key: 'nomilk', title: 'Контрольная дойка в этом месяце', hint: `Дойные без записи с ${fmtDate(monthStart)}`,
+      key: 'nomilk', title: tr("Контрольная дойка в этом месяце"), hint: tr('Дойные без записи с {date}', { date: fmtDate(monthStart) }),
       Icon: Milk, tone: 'bg-sky-50 text-sky-600',
       items: herdA.filter(a => a.lactating && (!a.lastMilk || a.lastMilk.date < monthStart) && (a.dim ?? 0) > 7),
-      sub: a => <>последняя {fmtDate(a.lastMilk?.date)} · {a.lastMilk?.kg ?? '—'} кг</>,
+      sub: a => <>{tr("последняя")} {fmtDate(a.lastMilk?.date)} · {a.lastMilk?.kg ?? '—'} {tr("кг")}</>,
     }
     const uzi: WL = {
-      key: 'uzi', title: 'Ждут УЗИ на стельность', hint: 'Осеменены 28+ дней назад, результата нет',
+      key: 'uzi', title: tr("Ждут УЗИ на стельность"), hint: tr("Осеменены 28+ дней назад, результата нет"),
       Icon: ScanLine, tone: 'bg-[#eeeafc] text-[#6a4ce2]',
       items: herdA.filter(a => a.lastInsemination && !a.lastInsemination.uziResult && daysBetween(a.lastInsemination.date, today) >= 28),
-      sub: a => <>осеменение {fmtDate(a.lastInsemination!.date)} · {a.lastInsemination!.bull}</>,
+      sub: a => <>{tr("осеменение")} {fmtDate(a.lastInsemination!.date)} · {a.lastInsemination!.bull}</>,
     }
     const open: WL = {
-      key: 'open', title: 'Не стельные > 100 дней после отёла', hint: 'Сервис-период затянулся — каждый день стоит денег',
+      key: 'open', title: tr("Не стельные > 100 дней после отёла"), hint: tr("Сервис-период затянулся — каждый день стоит денег"),
       Icon: CalendarClock, tone: 'bg-[#fdf3dc] text-warn',
       items: herdA.filter(a => a.lactating && !a.pregnant && (a.dim ?? 0) > 100).sort((a, b) => (b.dim ?? 0) - (a.dim ?? 0)),
-      sub: a => <>{a.dim} дн. в лактации · осеменений: {a.inseminationsSinceCalving}</>,
+      sub: a => <>{a.dim} {tr("дн. в лактации · осеменений:")} {a.inseminationsSinceCalving}</>,
     }
     const positive: WL = {
-      key: 'pos', title: 'Положительные результаты исследований', hint: 'Лейкоз / бруцеллёз / туберкулёз — изоляция и решение',
+      key: 'pos', title: tr("Положительные результаты исследований"), hint: tr("Лейкоз / бруцеллёз / туберкулёз — изоляция и решение"),
       Icon: AlertOctagon, tone: 'bg-stamp text-white',
       items: herdA.filter(a => a.warnings.some(w => w.code === 'positive_test')),
       sub: a => <b className="text-stamp">{a.warnings.find(w => w.code === 'positive_test')!.text}</b>,
     }
     const hospital: WL = {
-      key: 'hosp', title: 'В госпитале', hint: 'Текущая группа «Госпиталь»', Icon: Hospital, tone: 'bg-[#fbe8eb] text-stamp',
-      items: herdA.filter(a => a.group === 'Госпиталь'), sub: a => <>{a.lactation ? `${a.lactation}-я лактация` : 'тёлка'}</>,
+      key: 'hosp', title: tr("В госпитале"), hint: tr("Текущая группа «Госпиталь»"), Icon: Hospital, tone: 'bg-[#fbe8eb] text-stamp',
+      items: herdA.filter(a => a.group === 'Госпиталь'), sub: a => <>{a.lactation ? tr('{n}-я лактация', { n: a.lactation }) : tr("тёлка")}</>,
     }
     const fresh: WL = {
-      key: 'fresh', title: 'Новотельные — первые 10 дней', hint: 'Риск: задержание последа, кетоз, парез', Icon: Stethoscope,
+      key: 'fresh', title: tr("Новотельные — первые 10 дней"), hint: tr("Риск: задержание последа, кетоз, парез"), Icon: Stethoscope,
       tone: 'bg-[#fbe9f1] text-[#d0679a]',
       items: herdA.filter(a => a.lastCalving && daysBetween(a.lastCalving, today) <= 10),
-      sub: a => <>отёл {fmtDate(a.lastCalving)}</>,
+      sub: a => <>{tr("отёл")} {fmtDate(a.lastCalving)}</>,
     }
     const overdue: WL = {
-      key: 'vetover', title: 'Просрочены плановые исследования', hint: 'Туберкулинизация / бруцеллёз — раз в год', Icon: FileWarning,
+      key: 'vetover', title: tr("Просрочены плановые исследования"), hint: tr("Туберкулинизация / бруцеллёз — раз в год"), Icon: FileWarning,
       tone: 'bg-[#fdf3dc] text-warn', items: herdA.filter(a => a.warnings.some(w => w.code === 'vet_overdue')),
       sub: a => <>{a.warnings.filter(w => w.code === 'vet_overdue').map(w => w.text.split(':')[0]).join(', ')}</>,
     }
@@ -132,7 +134,7 @@ export default function Home() {
   }, [animals, herd, session])
 
   if (session?.role === 'manager') return <Navigate to="/herd" replace />
-  if (err) return <div className="card p-6 text-stamp font-semibold">Не удалось загрузить данные: {err}</div>
+  if (err) return <div className="card p-6 text-stamp font-semibold">{tr("Не удалось загрузить данные:")} {err}</div>
   const lists: WLView[] | null = isMock ? (animals ? mockLists.map(fromMock) : null) : remote
   if (!lists || !herd || !session) return <Loading />
   const role = ROLES[session.role]
@@ -141,10 +143,10 @@ export default function Home() {
     <div className="space-y-5">
       <div className="flex flex-col md:flex-row md:items-end gap-4 justify-between">
         <div>
-          <div className="eyebrow">{role.label}{herd.asOf ? ` · данные на ${fmtDate(herd.asOf)}` : ''}</div>
-          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight mt-1">Задачи на сегодня</h1>
+          <div className="eyebrow">{role.label}{herd.asOf ? tr(' · данные на {date}', { date: fmtDate(herd.asOf) }) : ''}</div>
+          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight mt-1">{tr("Задачи на сегодня")}</h1>
         </div>
-        <div className="md:w-96"><SearchBox big placeholder="Найти корову: инв. №, ИНЖ, кличка" /></div>
+        <div className="md:w-96"><SearchBox big placeholder={tr("Найти корову: инв. №, ИНЖ, кличка")} /></div>
       </div>
 
       <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4">

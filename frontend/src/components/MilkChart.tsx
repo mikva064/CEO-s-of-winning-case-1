@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { AnimalEvent } from '../lib/types'
 import { fmtDate } from '../lib/format'
+import { tr } from '../lib/i18n'
+
 
 // валидированная категориальная палитра (фиксированный порядок, не по кругу)
 const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
@@ -59,7 +61,7 @@ export default function MilkChart({ events }: { events: AnimalEvent[] }) {
     return rows.sort((a, b) => Number(a.dim) - Number(b.dim))
   }, [lacts, mode])
 
-  if (!lacts.length) return <div className="px-5 pb-5 text-sm text-ink-3">Контрольных доек нет — животное ещё не телилось или данных нет.</div>
+  if (!lacts.length) return <div className="px-5 pb-5 text-sm text-ink-3">{tr("Контрольных доек нет — животное ещё не телилось или данных нет.")}</div>
 
   return (
     <div className="px-2 sm:px-5 pb-5">
@@ -67,14 +69,14 @@ export default function MilkChart({ events }: { events: AnimalEvent[] }) {
         <div className="inline-flex rounded-lg bg-paper p-1 text-sm font-semibold">
           {(['milk', 'scc'] as Mode[]).map(m => (
             <button key={m} onClick={() => setMode(m)} className={`px-3 h-8 rounded-md ${mode === m ? 'bg-white shadow-sm' : 'text-ink-3'}`}>
-              {m === 'milk' ? 'Удой, кг/сут' : 'Соматические клетки, тыс/мл'}
+              {m === 'milk' ? tr("Удой, кг/сут") : tr("Соматические клетки, тыс/мл")}
             </button>
           ))}
         </div>
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-2">
           {lacts.map((l, i) => (
             <span key={l.no + l.calving} className="inline-flex items-center gap-1.5">
-              <span className="w-3 h-[3px] rounded" style={{ background: SERIES[i % SERIES.length] }} />{l.no}-я лактация
+              <span className="w-3 h-[3px] rounded" style={{ background: SERIES[i % SERIES.length] }} />{l.no}{tr("-я лактация")}
             </span>
           ))}
         </div>
@@ -84,9 +86,9 @@ export default function MilkChart({ events }: { events: AnimalEvent[] }) {
           <LineChart data={data} margin={{ top: 10, right: 16, left: -12, bottom: 0 }}>
             <CartesianGrid stroke="#e7edf3" vertical={false} />
             <XAxis dataKey="dim" type="number" domain={[0, 'dataMax']} tick={{ fontSize: 11, fill: '#6b7a8f' }} tickLine={false} axisLine={{ stroke: '#d8e1ea' }}
-              label={{ value: 'день лактации', position: 'insideBottomRight', offset: -2, fontSize: 11, fill: '#6b7a8f' }} />
+              label={{ value: tr("день лактации"), position: 'insideBottomRight', offset: -2, fontSize: 11, fill: '#6b7a8f' }} />
             <YAxis tick={{ fontSize: 11, fill: '#6b7a8f' }} tickLine={false} axisLine={false} />
-            {mode === 'scc' && <ReferenceLine y={200} stroke="#dc3c3d" strokeDasharray="4 4" label={{ value: '200 — риск мастита', fontSize: 10, fill: '#dc3c3d', position: 'insideTopRight' }} />}
+            {mode === 'scc' && <ReferenceLine y={200} stroke="#dc3c3d" strokeDasharray="4 4" label={{ value: tr("200 — риск мастита"), fontSize: 10, fill: '#dc3c3d', position: 'insideTopRight' }} />}
             <Tooltip
               cursor={{ stroke: '#0f2440', strokeOpacity: .2 }}
               content={({ active, payload }) => {
@@ -95,9 +97,9 @@ export default function MilkChart({ events }: { events: AnimalEvent[] }) {
                 const v = payload[0].value as number
                 return (
                   <div className="card shadow-lg px-3 py-2 text-xs">
-                    <div className="font-semibold">{fmtDate(String(p.date))} · {p.lact}-я лактация</div>
-                    <div className="text-ink-3">день {p.dim}</div>
-                    <div className="text-base font-bold mt-0.5">{v} {mode === 'milk' ? 'кг' : 'тыс/мл'}</div>
+                    <div className="font-semibold">{fmtDate(String(p.date))} · {p.lact}{tr("-я лактация")}</div>
+                    <div className="text-ink-3">{tr("день")} {p.dim}</div>
+                    <div className="text-base font-bold mt-0.5">{v} {mode === 'milk' ? tr("кг") : tr("тыс/мл")}</div>
                   </div>
                 )
               }} />
@@ -113,16 +115,16 @@ export default function MilkChart({ events }: { events: AnimalEvent[] }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-ink-3 border-b border-line">
-              <th className="py-2 px-3 font-semibold">Лактация</th><th className="font-semibold">Отёл</th>
-              <th className="font-semibold text-right">Доек</th><th className="font-semibold text-right">Пик, кг</th>
-              <th className="font-semibold text-right">Средний, кг</th><th className="font-semibold text-right">≈ за 305 дн., кг</th>
-              <th className="font-semibold text-right pr-3">SCC ср.</th>
+              <th className="py-2 px-3 font-semibold">{tr("Лактация")}</th><th className="font-semibold">{tr("Отёл")}</th>
+              <th className="font-semibold text-right">{tr("Доек")}</th><th className="font-semibold text-right">{tr("Пик, кг")}</th>
+              <th className="font-semibold text-right">{tr("Средний, кг")}</th><th className="font-semibold text-right">{tr("≈ за 305 дн., кг")}</th>
+              <th className="font-semibold text-right pr-3">{tr("SCC ср.")}</th>
             </tr>
           </thead>
           <tbody>
             {lacts.map((l, i) => (
               <tr key={i} className="border-b border-line last:border-0">
-                <td className="py-2 px-3 font-semibold"><span className="inline-block w-2.5 h-2.5 rounded-full mr-2" style={{ background: SERIES[i % SERIES.length] }} />{l.no}-я</td>
+                <td className="py-2 px-3 font-semibold"><span className="inline-block w-2.5 h-2.5 rounded-full mr-2" style={{ background: SERIES[i % SERIES.length] }} />{l.no}{tr("-я")}</td>
                 <td>{fmtDate(l.calving)}</td>
                 <td className="text-right tabular-nums">{l.tests.length}</td>
                 <td className="text-right tabular-nums">{l.peak}</td>

@@ -6,6 +6,9 @@ import { LOGIN_FOR } from '../lib/backend'
 import { useSession } from '../lib/session'
 import { ROLES } from '../lib/roles'
 import type { Role, Staff } from '../lib/types'
+import { LangSwitch } from '../components/ui'
+import { tr } from '../lib/i18n'
+
 
 const ICONS: Record<Role, typeof Milk> = { zootech: ClipboardList, vet: Stethoscope, operator: Milk, manager: LineChart }
 const ORDER: Role[] = ['operator', 'zootech', 'vet', 'manager']
@@ -36,7 +39,7 @@ export default function Login() {
       const s = await api.login(username, password)
       login(s)
       go(s.role)
-    } catch (x) { setErr((x as Error).message.includes('401') || (x as Error).message.toLowerCase().includes('incorrect') ? 'Неверный логин или пароль' : (x as Error).message) }
+    } catch (x) { setErr((x as Error).message.includes('401') || (x as Error).message.toLowerCase().includes('incorrect') ? tr("Неверный логин или пароль") : (x as Error).message) }
     finally { setBusy(false) }
   }
 
@@ -46,21 +49,21 @@ export default function Login() {
         <div className="guilloche absolute inset-0 opacity-60" />
         <div className="relative flex items-center gap-3">
           <img src="/favicon.svg" className="w-10 h-10" alt="" />
-          <span className="font-bold">ТОО «Якорь-СК»</span>
+          <span className="font-bold">{tr("ТОО «Якорь-СК»")}</span>
         </div>
         <div className="relative my-10">
-          <div className="text-sky text-xs font-semibold uppercase tracking-[.2em] mb-4">Молочный комплекс · СКО</div>
-          <h1 className="text-4xl lg:text-6xl font-extrabold tracking-tight leading-[1.02]">Цифровой<br />паспорт КРС</h1>
-          <p className="mt-5 text-white/70 max-w-md text-lg">История каждой коровы от рождения до сегодня — в одном месте, а не в трёх журналах и у двух людей в памяти.</p>
+          <div className="text-sky text-xs font-semibold uppercase tracking-[.2em] mb-4">{tr("Молочный комплекс · СКО")}</div>
+          <h1 className="text-4xl lg:text-6xl font-extrabold tracking-tight leading-[1.02]">{tr("Цифровой")}<br />{tr("паспорт КРС")}</h1>
+          <p className="mt-5 text-white/70 max-w-md text-lg">{tr("История каждой коровы от рождения до сегодня — в одном месте, а не в трёх журналах и у двух людей в памяти.")}</p>
         </div>
         <div className="relative font-mono text-sm text-white/50 tracking-[.2em] whitespace-nowrap overflow-hidden">
-          ИНЖ KZT146509510 {'< '.repeat(30)}
+          {tr("ИНЖ KZT146509510")} {'< '.repeat(30)}
         </div>
       </div>
 
       <div className="p-6 lg:p-14 flex flex-col justify-center max-w-xl w-full mx-auto">
-        <div className="eyebrow mb-2">Вход</div>
-        <h2 className="text-2xl font-bold mb-6">{role ? (isMock ? 'Кто вы?' : `Вход: ${ROLES[role].label.toLowerCase()}`) : 'Выберите роль'}</h2>
+        <div className="flex items-center justify-between mb-2"><div className="eyebrow">{tr("Вход")}</div><LangSwitch /></div>
+        <h2 className="text-2xl font-bold mb-6">{role ? (isMock ? tr("Кто вы?") : tr('Вход: {role}', { role: ROLES[role].label.toLowerCase() })) : tr("Выберите роль")}</h2>
 
         {!role && (
           <div className="grid gap-3">
@@ -83,11 +86,11 @@ export default function Login() {
 
         {role && !isMock && (
           <form onSubmit={submit} className="grid gap-3">
-            <label><span className="label">Логин</span><input className="input" value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" /></label>
-            <label><span className="label">Пароль</span><input className="input" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" autoFocus /></label>
+            <label><span className="label">{tr("Логин")}</span><input className="input" value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" /></label>
+            <label><span className="label">{tr("Пароль")}</span><input className="input" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" autoFocus /></label>
             {err && <div className="text-sm font-semibold text-stamp">{err}</div>}
-            <button className="btn-sky h-12" disabled={busy}>{busy ? 'Вход…' : 'Войти'}</button>
-            <button type="button" className="btn-ghost" onClick={() => setRole(null)}>← Другая роль</button>
+            <button className="btn-sky h-12" disabled={busy}>{busy ? tr("Вход…") : tr("Войти")}</button>
+            <button type="button" className="btn-ghost" onClick={() => setRole(null)}>{tr("← Другая роль")}</button>
           </form>
         )}
 
@@ -99,10 +102,10 @@ export default function Login() {
                 <ChevronRight className="text-ink-3" size={18} />
               </button>
             ))}
-            <button className="btn-ghost mt-3" onClick={() => setRole(null)}>← Другая роль</button>
+            <button className="btn-ghost mt-3" onClick={() => setRole(null)}>{tr("← Другая роль")}</button>
           </div>
         )}
-        <p className="text-xs text-ink-3 mt-8">{isMock ? 'Демо-режим без сервера: вход без пароля.' : 'Учётные записи и права проверяет сервер (JWT + роли).'}</p>
+        <p className="text-xs text-ink-3 mt-8">{isMock ? tr("Демо-режим без сервера: вход без пароля.") : tr("Учётные записи и права проверяет сервер (JWT + роли).")}</p>
       </div>
     </div>
   )

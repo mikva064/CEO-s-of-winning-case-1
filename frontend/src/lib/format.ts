@@ -1,3 +1,5 @@
+import { LANG, LOCALE, tr } from './i18n'
+
 export function fmtDate(iso?: string | null): string {
   if (!iso) return '—'
   const [y, m, d] = iso.slice(0, 10).split('-')
@@ -8,7 +10,7 @@ export function fmtDateTime(iso?: string | null): string {
   if (!iso) return '—'
   // сервер отдаёт время в UTC без пояса — считаем его UTC
   const dt = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + 'Z')
-  return dt.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return dt.toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 export function daysBetween(a: string, b: string): number {
@@ -24,11 +26,12 @@ export function addDays(iso: string, n: number): string {
 export function age(birth: string | null, asOf: string): string {
   if (!birth) return '—'
   const months = Math.floor(daysBetween(birth, asOf) / 30.44)
-  if (months < 1) return `${daysBetween(birth, asOf)} дн.`
-  if (months < 24) return `${months} мес.`
+  if (months < 1) return tr('{n} дн.', { n: daysBetween(birth, asOf) })
+  if (months < 24) return tr('{n} мес.', { n: months })
   const y = Math.floor(months / 12)
   const m = months % 12
-  return `${y} ${plural(y, 'год', 'года', 'лет')}${m ? ` ${m} мес.` : ''}`
+  const years = LANG === 'kk' ? `${y} жас` : `${y} ${plural(y, 'год', 'года', 'лет')}`
+  return years + (m ? ' ' + tr('{n} мес.', { n: m }) : '')
 }
 
 export function plural(n: number, one: string, few: string, many: string): string {
@@ -40,7 +43,9 @@ export function plural(n: number, one: string, few: string, many: string): strin
   return many
 }
 
-export const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
+export const MONTHS_SHORT = LANG === 'kk'
+  ? ['қаң', 'ақп', 'нау', 'сәу', 'мам', 'мау', 'шіл', 'там', 'қыр', 'қаз', 'қар', 'жел']
+  : ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
 
 export function fmtMonth(ym: string): string {
   const [y, m] = ym.split('-')
@@ -53,5 +58,5 @@ export function todayIso(): string {
 }
 
 export function animalLabel(a: { inv: number | null; name: string | null }): string {
-  return `${a.name ?? 'Без клички'} · инв. ${a.inv ?? '—'}`
+  return `${a.name ?? tr('Без клички')} · ${tr('инв.')} ${a.inv ?? '—'}`
 }

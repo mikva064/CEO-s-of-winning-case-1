@@ -5,6 +5,8 @@ import { isMock } from '../lib/api'
 import { ApiError, http } from '../lib/backend'
 import { useSession } from '../lib/session'
 import type { Role } from '../lib/types'
+import { tr } from '../lib/i18n'
+
 
 type AnimalRef = { id: number; inv_number: number; name: string | null }
 type Draft = {
@@ -20,15 +22,15 @@ type Msg =
   | { role: 'error'; text: string }
 
 const EXAMPLES: Record<Role, string[]> = {
-  operator: ['1001 удой 32 литра', 'У каких коров нельзя сдавать молоко?', 'Что с коровой 1008?'],
-  zootech: ['Какие коровы ждут УЗИ в ближайшие две недели?', 'Подбери быка для 1003', '1003 стельная'],
-  vet: ['У каких коров нельзя сдавать молоко?', '1008 мастит, лечим Мастиет форте 3 дня', 'Что с коровой 1007?'],
-  manager: ['Сколько стельных коров в стаде?', 'Какие проблемы с данными по стаду?', 'Что с коровой 1001?'],
+  operator: [tr("1001 удой 32 литра"), tr("У каких коров нельзя сдавать молоко?"), tr("Что с коровой 1008?")],
+  zootech: [tr("Какие коровы ждут УЗИ в ближайшие две недели?"), tr("Подбери быка для 1003"), tr("1003 стельная")],
+  vet: [tr("У каких коров нельзя сдавать молоко?"), tr("1008 мастит, лечим Мастиет форте 3 дня"), tr("Что с коровой 1007?")],
+  manager: [tr("Сколько стельных коров в стаде?"), tr("Какие проблемы с данными по стаду?"), tr("Что с коровой 1001?")],
 }
 
 const TOOL_LABELS: Record<string, string> = {
-  find_animal: 'поиск', animal_info: 'паспорт', herd_summary: 'сводка по стаду', upcoming_tasks: 'задачи',
-  milk_withdrawal: 'молоко не сдавать', recommend_bull: 'подбор быка', draft_record: 'черновик записи',
+  find_animal: tr("поиск"), animal_info: tr("паспорт"), herd_summary: tr("сводка по стаду"), upcoming_tasks: tr("задачи"),
+  milk_withdrawal: tr("молоко не сдавать"), recommend_bull: tr("подбор быка"), draft_record: tr("черновик записи"),
 }
 
 function useRecorder(onAudio: (blob: Blob) => void) {
@@ -59,9 +61,9 @@ function DraftCard({ d, st, onSave, onDismiss }: { d: Draft; st: DraftState; onS
   return (
     <div className={`rounded-xl border ${st.state === 'saved' ? 'border-ok/40 bg-[#effaf1]' : 'border-sky/40 bg-sky-50'} p-3.5 space-y-2.5`}>
       <div className="flex items-center justify-between gap-2">
-        <div className="eyebrow">Черновик · {d.title}</div>
-        {st.state === 'saved' && <span className="chip bg-[#e3f5e7] text-ok"><Check size={12} />Записано</span>}
-        {st.state === 'dismissed' && <span className="chip bg-paper-2 text-ink-3">Отменено</span>}
+        <div className="eyebrow">{tr("Черновик ·")} {d.title}</div>
+        {st.state === 'saved' && <span className="chip bg-[#e3f5e7] text-ok"><Check size={12} />{tr("Записано")}</span>}
+        {st.state === 'dismissed' && <span className="chip bg-paper-2 text-ink-3">{tr("Отменено")}</span>}
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
         {d.fields.map(f => (<Fragment key={f.label}><dt className="text-ink-3">{f.label}</dt><dd className="font-semibold">{f.value}</dd></Fragment>))}
@@ -73,14 +75,14 @@ function DraftCard({ d, st, onSave, onDismiss }: { d: Draft; st: DraftState; onS
       {!done && (
         <div className="flex flex-wrap gap-2 pt-1">
           {st.related
-            ? <button className="btn bg-stamp text-white h-10" onClick={() => onSave(true)}>Осознанно записать с этим быком</button>
+            ? <button className="btn bg-stamp text-white h-10" onClick={() => onSave(true)}>{tr("Осознанно записать с этим быком")}</button>
             : <button className="btn-sky h-10" disabled={st.state === 'saving'} onClick={() => onSave()}>
-                {st.state === 'saving' ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}Всё верно, сохранить
+                {st.state === 'saving' ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}{tr("Всё верно, сохранить")}
               </button>}
-          <button className="btn-ghost h-10" onClick={onDismiss}><X size={16} />Не сохранять</button>
+          <button className="btn-ghost h-10" onClick={onDismiss}><X size={16} />{tr("Не сохранять")}</button>
         </div>
       )}
-      {st.state === 'saved' && <Link to={`/a/${d.animal.id}`} className="text-sm font-semibold text-sky-600">Открыть паспорт № {d.animal.inv_number} →</Link>}
+      {st.state === 'saved' && <Link to={`/a/${d.animal.id}`} className="text-sm font-semibold text-sky-600">{tr("Открыть паспорт №")} {d.animal.inv_number} →</Link>}
     </div>
   )
 }
@@ -142,28 +144,28 @@ export default function Assistant() {
     }
   }
 
-  if (isMock) return <div className="card p-8 text-center text-ink-3">Ассистент работает только с сервером (укажите VITE_API_URL).</div>
+  if (isMock) return <div className="card p-8 text-center text-ink-3">{tr("Ассистент работает только с сервером (укажите VITE_API_URL).")}</div>
   const examples = session ? EXAMPLES[session.role] : []
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
       <div className="flex items-end justify-between gap-3">
         <div>
-          <div className="eyebrow mb-1">ИИ-ассистент · работает на сервере фермы</div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Спросите или скажите, что произошло</h1>
+          <div className="eyebrow mb-1">{tr("ИИ-ассистент · работает на сервере фермы")}</div>
+          <h1 className="text-2xl font-extrabold tracking-tight">{tr("Спросите или скажите, что произошло")}</h1>
         </div>
         {status && <span className={`chip shrink-0 ${status.llm_ready ? 'bg-[#e3f5e7] text-ok' : 'bg-[#fdf3dc] text-warn'}`}>{status.model}</span>}
       </div>
       {status && !status.llm_ready && (
         <div className="card p-4 text-sm text-warn font-medium">
-          {status.model_installed ? 'Языковая модель не запущена (Ollama).' : `Модель ${status.model} не скачана: ollama pull ${status.model}`}
+          {status.model_installed ? tr("Языковая модель не запущена (Ollama).") : tr('Модель {model} не скачана: ollama pull {model}', { model: status.model })}
         </div>
       )}
 
       <div className="card p-4 sm:p-5 space-y-4 min-h-[320px]">
         {messages.length === 0 && (
           <div className="text-sm text-ink-2 space-y-3">
-            <p>Ассистент берёт данные из паспортов и журналов. Записи он только <b>готовит</b> — сохраняете вы, после проверки.</p>
+            <p>{tr("Ассистент берёт данные из паспортов и журналов. Записи он только")} <b>{tr("готовит")}</b> {tr("— сохраняете вы, после проверки.")}</p>
             <div className="flex flex-wrap gap-2">
               {examples.map(e => <button key={e} className="chip bg-paper-2 text-ink-2 hover:bg-sky-50 hover:text-sky-600" onClick={() => send(e)}>{e}</button>)}
             </div>
@@ -192,19 +194,19 @@ export default function Assistant() {
             </>}
           </div>
         ))}
-        {busy && <div className="flex items-center gap-2 text-sm text-ink-3"><Loader2 size={16} className="animate-spin" />{busy === 'listening' ? 'Распознаю речь…' : 'Думаю…'}</div>}
+        {busy && <div className="flex items-center gap-2 text-sm text-ink-3"><Loader2 size={16} className="animate-spin" />{busy === 'listening' ? tr("Распознаю речь…") : tr("Думаю…")}</div>}
         <div ref={bottom} />
       </div>
 
       <form className="card p-2 flex items-center gap-2 sticky bottom-20 md:bottom-4" onSubmit={e => { e.preventDefault(); send(text) }}>
-        <input className="input border-0 focus:ring-0 h-12" placeholder="Например: 1001 удой 32 литра" value={text} onChange={e => setText(e.target.value)} disabled={!!busy} />
+        <input className="input border-0 focus:ring-0 h-12" placeholder={tr("Например: 1001 удой 32 литра")} value={text} onChange={e => setText(e.target.value)} disabled={!!busy} />
         {recorder.supported
-          ? <button type="button" title={recorder.recording ? 'Остановить запись' : 'Сказать голосом'} disabled={busy !== null && !recorder.recording}
+          ? <button type="button" title={recorder.recording ? tr('Остановить запись') : tr('Сказать голосом')} disabled={busy !== null && !recorder.recording}
               className={`w-12 h-12 shrink-0 rounded-xl grid place-items-center transition ${recorder.recording ? 'bg-stamp text-white animate-pulse' : 'bg-paper text-ink-2 hover:bg-sky-50 hover:text-sky-600'}`}
-              onClick={() => recorder.recording ? recorder.stop() : recorder.start().catch(e => setMessages(m => [...m, { role: 'error', text: `Микрофон недоступен: ${e.message}` }]))}>
+              onClick={() => recorder.recording ? recorder.stop() : recorder.start().catch(e => setMessages(m => [...m, { role: 'error', text: tr('Микрофон недоступен: {error}', { error: e.message }) }]))}>
               {recorder.recording ? <Square size={18} /> : <Mic size={20} />}
             </button>
-          : <span className="text-[11px] text-ink-3 w-28 leading-tight">Голос — только по https или на localhost</span>}
+          : <span className="text-[11px] text-ink-3 w-28 leading-tight">{tr("Голос — только по https или на localhost")}</span>}
         <button type="submit" className="btn-primary w-12 h-12 px-0 shrink-0" disabled={!text.trim() || !!busy}><Send size={18} /></button>
       </form>
     </div>

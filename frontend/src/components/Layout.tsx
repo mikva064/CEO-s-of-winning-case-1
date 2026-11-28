@@ -4,14 +4,17 @@ import { useSession } from '../lib/session'
 import { ROLES } from '../lib/roles'
 import { isMock } from '../lib/api'
 import SearchBox from './SearchBox'
+import { LangSwitch } from './ui'
+import { tr } from '../lib/i18n'
+
 
 export function Logo() {
   return (
     <div className="flex items-center gap-2.5">
       <img src="/favicon.svg" alt="" className="w-9 h-9" />
       <div className="leading-tight">
-        <div className="font-extrabold tracking-tight">Паспорт КРС</div>
-        <div className="text-[11px] text-ink-3">ТОО «Якорь-СК»</div>
+        <div className="font-extrabold tracking-tight">{tr("Паспорт КРС")}</div>
+        <div className="text-[11px] text-ink-3">{tr("ТОО «Якорь-СК»")}</div>
       </div>
     </div>
   )
@@ -25,13 +28,13 @@ export default function Layout() {
   const canAdd = role.adds.length > 0
 
   const items = [
-    session.role !== 'manager' && { to: '/', label: 'Главная', Icon: Home, end: true },
-    { to: '/search', label: 'Поиск', Icon: Search },
-    canAdd && { to: '/entry', label: 'Внести', Icon: PlusCircle, primary: true },
-    !isMock && { to: '/assistant', label: 'Ассистент', Icon: Bot },
-    (session.role === 'manager' || session.role === 'zootech') && { to: '/herd', label: 'Стадо', Icon: BarChart3 },
-    { to: '/journal', label: 'Журнал', Icon: History },
-    session.role === 'manager' && { to: '/import', label: 'Импорт', Icon: FileSpreadsheet },
+    session.role !== 'manager' && { to: '/', label: tr("Главная"), Icon: Home, end: true },
+    { to: '/search', label: tr("Поиск"), Icon: Search },
+    canAdd && { to: '/entry', label: tr("Внести"), Icon: PlusCircle, primary: true },
+    !isMock && { to: '/assistant', label: tr("Ассистент"), Icon: Bot },
+    (session.role === 'manager' || session.role === 'zootech') && { to: '/herd', label: tr("Стадо"), Icon: BarChart3 },
+    { to: '/journal', label: tr("Журнал"), Icon: History },
+    session.role === 'manager' && { to: '/import', label: tr("Импорт"), Icon: FileSpreadsheet },
   ].filter(Boolean) as { to: string; label: string; Icon: typeof Home; end?: boolean; primary?: boolean }[]
 
   return (
@@ -42,18 +45,19 @@ export default function Layout() {
           <nav className="hidden md:flex items-center gap-1 ml-2">
             {items.map(it => (
               <NavLink key={it.to} to={it.to} end={it.end}
-                className={({ isActive }) => `px-3 h-9 rounded-lg text-sm font-semibold flex items-center gap-1.5 transition ${isActive ? 'bg-ink text-white' : 'text-ink-2 hover:bg-paper'}`}>
+                className={({ isActive }) => `px-3 h-9 rounded-lg text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${isActive ? 'bg-ink text-white' : 'text-ink-2 hover:bg-paper'}`}>
                 <it.Icon size={16} />{it.label}
               </NavLink>
             ))}
           </nav>
           <div className="hidden lg:block flex-1 max-w-sm ml-auto"><SearchBox /></div>
           <div className="ml-auto lg:ml-0 flex items-center gap-3">
+            <LangSwitch />
             <div className="text-right leading-tight">
               <div className="text-sm font-semibold">{session.name}</div>
               <div className="text-[11px] text-sky-600 font-semibold uppercase tracking-wide">{role.label}</div>
             </div>
-            <button className="w-9 h-9 rounded-lg grid place-items-center text-ink-3 hover:bg-paper hover:text-ink" title="Сменить роль"
+            <button className="w-9 h-9 rounded-lg grid place-items-center text-ink-3 hover:bg-paper hover:text-ink" title={tr("Сменить роль")}
               onClick={() => { logout(); nav('/login') }}>
               <LogOut size={18} />
             </button>
@@ -61,7 +65,7 @@ export default function Layout() {
         </div>
         {isMock && (
           <div className="bg-sky-50 text-[11px] text-ink-2 text-center py-1">
-            Прототип: данные импортированы из «Кейс 1. Набор данных.xlsx» · новые записи сохраняются в этом браузере
+            {tr("Прототип: данные импортированы из «Кейс 1. Набор данных.xlsx» · новые записи сохраняются в этом браузере")}
           </div>
         )}
       </header>
