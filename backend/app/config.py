@@ -43,6 +43,14 @@ class Settings(BaseSettings):
     ollama_url: str = "http://localhost:11434"
     llm_model: str = "qwen2.5:7b"
     llm_timeout_seconds: float = 120
+    # Контекст модели в токенах: от него зависит, сколько видеопамяти занимает кэш.
+    # Самый длинный диалог ассистента — около 2 400 токенов, 4096 хватает с запасом
+    llm_context: int = 4096
+    # Сколько держать модель в видеопамяти после последнего вопроса («0» — выгружать сразу).
+    # После выгрузки первый ответ дольше примерно на 4 секунды
+    llm_keep_alive: str = "5m"
+    # Сколько слоёв модели держать на видеокарте (остальные — в обычной памяти, медленнее). Пусто — все
+    llm_gpu_layers: int | None = None
     # Распознавание речи: faster-whisper (tiny/base/small/medium). Модель скачивается при первом запуске
     whisper_model: str = "small"
     whisper_device: str = "cpu"  # cpu | cuda (для cuda нужны библиотеки CUDA 12 и cuDNN 9)

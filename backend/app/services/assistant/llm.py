@@ -12,6 +12,13 @@ class LLMUnavailable(RuntimeError):
     """Ollama не запущена, модель не скачана или не ответила вовремя."""
 
 
+def _options() -> dict:
+    options = {"temperature": 0.1, "num_ctx": settings.llm_context}
+    if settings.llm_gpu_layers is not None:
+        options["num_gpu"] = settings.llm_gpu_layers
+    return options
+
+
 def chat(messages: list[dict], tools: list[dict]) -> dict:
     """Один шаг диалога. Возвращает сообщение модели: {"role", "content", "tool_calls"?}."""
     try:
@@ -22,9 +29,9 @@ def chat(messages: list[dict], tools: list[dict]) -> dict:
                 "messages": messages,
                 "tools": tools,
                 "stream": False,
-                "keep_alive": "30m",
+                "keep_alive": settings.llm_keep_alive,
                 # Низкая температура: ассистенту нужны точные номера и цифры, а не фантазия
-                "options": {"temperature": 0.1, "num_ctx": 8192},
+                "options": _options(),
             },
             timeout=settings.llm_timeout_seconds,
         )
