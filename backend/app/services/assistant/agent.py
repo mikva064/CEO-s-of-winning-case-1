@@ -13,9 +13,39 @@ from app import i18n, schemas
 from app.config import settings
 from app.i18n import t
 from app.models import User
-from app.services.assistant import llm, tools
+from app.services.assistant import llm, numbers, tools
 
 MAX_STEPS = 6
+
+# Сообщение о событии: номер животного и слово-событие, без вопроса
+_EVENT_WORDS = re.compile(
+    r"стельн|стыльн|ялов|удой|литр|осемен|отел|отёл|лечим|лечение|мастит|перевел|перевели|вакцин|"
+    r"сауын|буаз|қысыр|ұрықтандыр|бұзаула|емде",
+    re.IGNORECASE,
+)
+# Модель пообещала действие, но не сделала его
+_PROMISE = re.compile(r"вызов|функци|инструмент|сейчас (?:посмотрю|проверю|узнаю)|проверьте сводку", re.IGNORECASE)
+
+_CLAIMS_DRAFT = re.compile(r"черновик\w*\s+(?:\w+\s+)?готов|жоба\w*\s+дайын", re.IGNORECASE)
+
+NUDGE_EVENT = (
+    "Это сообщение о событии для записи, а не вопрос. Подготовь черновик через draft_record "
+    "для каждого животного и события из сообщения."
+)
+NUDGE_ACT = "Не описывай, что сделаешь, — сразу вызови нужный инструмент и ответь по его данным."
+
+
+def _looks_like_event(message: str) -> bool:
+    return "?" not in message and bool(re.search(r"\d{3,5}", message)) and bool(_EVENT_WORDS.search(message))
+
+
+def _nudge(message: str, reply: str, used: list[str]) -> str | None:
+    """Небольшая модель иногда отвечает вместо того, чтобы действовать. Один раз напоминаем."""
+    if _looks_like_event(message) and "draft_record" not in used:
+        return NUDGE_EVENT
+    if not used and (not reply or _PROMISE.search(reply)):
+        return NUDGE_ACT
+    return None
 
 SYSTEM_PROMPT = """Ты — помощник специалистов молочного комплекса в системе «Цифровой паспорт КРС».
 Сегодня {today}. Данные в базе актуальны на {as_of}. Пользователь: {user_name}, роль — {role}.
@@ -31,9 +61,13 @@ SYSTEM_PROMPT = """Ты — помощник специалистов молоч
 3. Если в одном сообщении несколько событий — вызови draft_record для каждого.
 4. Если для записи чего-то не хватает (номер коровы, удой, бык, диагноз) — коротко спроси.
 5. Инвентарный номер — число, которое называет пользователь («тысяча один» = 1001).
-   Литры молока считай килограммами. «Стельная» — ultrasound с result «стельная».
-6. Отвечай коротко и по делу, как коллега на ферме: 1–4 предложения или короткий список. Без markdown-таблиц.
-7. {language}"""
+   Литры молока считай килограммами. «1686 стельная», «1780 яловая» — это результат УЗИ, который сообщают
+   для записи: draft_record с kind ultrasound, а не вопрос о корове.
+   Текст получен распознаванием речи и может содержать ошибки в словах — понимай по смыслу.
+   Номер часто диктуют по частям: «десять ноль три» или «10-03» — это 1003, «19-14» — это 1914.
+6. Никогда не пиши «вызову функцию», «проверьте сводку», «сейчас посмотрю» — сразу вызывай нужный инструмент.
+7. Отвечай коротко и по делу, как коллега на ферме: 1–4 предложения или короткий список. Без markdown-таблиц.
+8. {language}"""
 
 LANGUAGE_RULE = {
     "ru": "Отвечай по-русски.",
@@ -91,6 +125,7 @@ def _calls_from_text(content: str) -> list[dict]:
 
 
 def ask(db: Session, user: User, message: str, history: list[schemas.ChatTurn]) -> schemas.AssistantReply:
+    message = numbers.normalize(message)  # «10-03», «десять ноль три» → 1003
     ctx = tools.Context(db=db, user=user)
     messages: list[dict] = [{"role": "system", "content": _system_prompt(ctx)}]
     messages += [{"role": turn.role, "content": turn.content} for turn in history[-10:]]
@@ -98,11 +133,20 @@ def ask(db: Session, user: User, message: str, history: list[schemas.ChatTurn]) 
 
     used: list[str] = []
     reply = ""
+    nudged = False
+    last_draft_error: str | None = None
     for _ in range(MAX_STEPS):
         answer = llm.chat(messages, tools.TOOLS)
         calls = answer.get("tool_calls") or _calls_from_text(answer.get("content") or "")
         if not calls:
             reply = (answer.get("content") or "").strip()
+            nudge = None if nudged else _nudge(message, reply, used)
+            if nudge:
+                nudged = True
+                messages.append({"role": "assistant", "content": reply})
+                messages.append({"role": "user", "content": nudge})
+                reply = ""
+                continue
             break
         messages.append({"role": "assistant", "content": "", "tool_calls": calls})
         for call in calls:
@@ -110,6 +154,8 @@ def ask(db: Session, user: User, message: str, history: list[schemas.ChatTurn]) 
             name = function.get("name", "")
             result = tools.execute(ctx, name, _arguments(function.get("arguments")))
             used.append(name)
+            if name == "draft_record" and "error" in result:
+                last_draft_error = result["error"]
             messages.append(
                 {
                     "role": "tool",
@@ -119,6 +165,9 @@ def ask(db: Session, user: User, message: str, history: list[schemas.ChatTurn]) 
             )
     if not reply:
         reply = t("assistant.too_many_steps")
+    if not ctx.drafts and _CLAIMS_DRAFT.search(reply):
+        # Модель сказала «черновик готов», а черновика нет — говорим правду
+        reply = last_draft_error or t("assistant.no_draft")
 
     return schemas.AssistantReply(
         reply=reply,

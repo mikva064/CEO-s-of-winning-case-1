@@ -207,3 +207,125 @@ def test_tool_call_written_as_text_is_executed(client, login, fake_llm):
     data = client.post("/api/assistant/chat", json={"message": "сколько голов?"}, headers=login("manager")).json()
     assert data["tools_used"] == ["herd_summary"]
     assert data["reply"] == "В стаде 8 голов."
+
+
+# ---------- Голосовой ввод: неточно расслышанные названия и «ответ вместо действия» ----------
+
+
+def test_bull_heard_with_errors_is_matched(client, login, fake_llm):
+    # В демо-данных бык Maverick (200HO11873); голосом звучит «маверик», распознаётся с ошибкой
+    fake_llm(tool_call("draft_record", kind="insemination", inv_number=1002, date=ago(2), bull="Маверик"), text("ok"))
+    [draft] = client.post("/api/assistant/chat", json={"message": "осеменили 1002"}, headers=login("zootech")).json()["drafts"]
+    assert draft["payload"].get("bull_id")
+    assert any("понят как" in w for w in draft["warnings"])
+
+
+def test_unknown_bull_is_not_guessed(client, login, fake_llm):
+    fake_llm(tool_call("draft_record", kind="insemination", inv_number=1002, date=ago(2), bull="Ракета"), text("ok"))
+    [draft] = client.post("/api/assistant/chat", json={"message": "осеменили 1002"}, headers=login("zootech")).json()["drafts"]
+    assert draft["payload"]["bull_raw"] == "Ракета"
+
+
+def test_drug_heard_with_errors_gets_journal_name_and_withdrawal(client, login, fake_llm):
+    vet = login("vet")
+    cow = find_animal(client, vet, 1002)
+    client.post(
+        "/api/treatments",
+        json={"animal_id": cow["id"], "date": ago(300), "diagnosis": "Мастит", "drug": "Мастиет форте", "milk_withdrawal_days": 5},
+        headers=vet,
+    )
+    fake_llm(tool_call("draft_record", kind="treatment", inv_number=1002, diagnosis="мастит", drug="масте и тфорте", course_days=3), text("ok"))
+    [draft] = client.post("/api/assistant/chat", json={"message": "1002 мастит"}, headers=vet).json()["drafts"]
+    assert draft["payload"]["drug"] == "Мастиет форте"
+    assert draft["payload"]["milk_withdrawal_days"] == 5
+    assert any("понят как «Мастиет форте»" in w for w in draft["warnings"])
+
+
+def test_event_answered_without_draft_gets_one_nudge(client, login, fake_llm):
+    scripted = fake_llm(
+        tool_call("animal_info", inv_number=1003),
+        text("1003 Ласточка стельная."),  # ответила, а черновик не сделала
+        tool_call("draft_record", kind="ultrasound", inv_number=1003, result="стельная"),
+        text("Черновик готов."),
+    )
+    data = client.post("/api/assistant/chat", json={"message": "1003 стельная"}, headers=login("zootech")).json()
+    assert [d["kind"] for d in data["drafts"]] == ["ultrasound"]
+    assert data["reply"] == "Черновик готов."
+    assert any(m["role"] == "user" and "draft_record" in m["content"] for m in scripted.calls[-1])
+
+
+def test_promise_without_action_gets_one_nudge(client, login, fake_llm):
+    fake_llm(text("Проверьте сводку по стаду. Я вызову соответствующую функцию."), tool_call("herd_summary"), text("Стельных: 2."))
+    data = client.post("/api/assistant/chat", json={"message": "Сколько стыльных коров?"}, headers=login("manager")).json()
+    assert data["tools_used"] == ["herd_summary"]
+    assert data["reply"] == "Стельных: 2."
+
+
+def test_no_nudge_for_small_talk(client, login, fake_llm):
+    scripted = fake_llm(text("Здравствуйте! Чем помочь?"))
+    data = client.post("/api/assistant/chat", json={"message": "Привет"}, headers=login("operator")).json()
+    assert data["reply"] == "Здравствуйте! Чем помочь?"
+    assert len(scripted.calls) == 1
+
+
+def test_speech_prompt_contains_farm_names(client):
+    from app.db import SessionLocal
+    from app.services.assistant import speech, tools
+
+    with SessionLocal() as db:
+        terms = tools.vocabulary(db)
+    assert "Maverick" in terms
+    prompt = speech.build_prompt("ru", terms)
+    assert "Maverick" in prompt and prompt.startswith("Корова")
+    assert len(speech.build_prompt("ru", ["очень длинное название препарата"] * 200)) <= speech.MAX_PROMPT_CHARS
+
+
+# ---------- Номер коровы, продиктованный по частям ----------
+
+
+@pytest.mark.parametrize(
+    ("heard", "expected"),
+    [
+        ("Корова 10-03, стельная", "Корова 1003, стельная"),
+        ("10, 0, 1, удой 32 литра", "1001, удой 32 литра"),
+        ("1.008, Удой 29", "1008, Удой 29"),
+        ("19-14, мастит", "1914, мастит"),
+        ("корова 10 0 3 стельная", "корова 1003 стельная"),
+        ("1-0-0-3 яловая", "1003 яловая"),
+        ("десять ноль три стельная", "1003 стельная"),
+        ("один ноль ноль восемь, удой двадцать девять", "1008, удой двадцать девять"),
+        ("он нөл үш буаз", "1003 буаз"),
+        # не номера — не трогаем
+        ("удой 28,5", "удой 28,5"),
+        ("удой 28, 5", "удой 28, 5"),
+        ("удой 28.5 литра", "удой 28.5 литра"),
+        ("курс 3 дня, ожидание 5 дней", "курс 3 дня, ожидание 5 дней"),
+        ("Корова тысяча один, удой тридцать два литра", "Корова тысяча один, удой тридцать два литра"),
+        ("осеменение 24.09.2026", "осеменение 24.09.2026"),
+        ("1686, стельная", "1686, стельная"),
+    ],
+)
+def test_dictated_numbers(heard, expected):
+    from app.services.assistant.numbers import normalize
+
+    assert normalize(heard) == expected
+
+
+def test_assistant_gets_joined_number(client, login, fake_llm):
+    scripted = fake_llm(tool_call("draft_record", kind="ultrasound", inv_number=1003, result="стельная"), text("ok"))
+    client.post("/api/assistant/chat", json={"message": "Корова 10-03, стельная"}, headers=login("zootech"))
+    assert scripted.calls[0][-1]["content"] == "Корова 1003, стельная"
+
+
+def test_missing_kind_is_inferred(client, login, fake_llm):
+    fake_llm(tool_call("draft_record", inv_number=1002, diagnosis="Мастит", drug="Окситоцин", course_days=3), text("Черновик готов."))
+    data = client.post("/api/assistant/chat", json={"message": "1002 мастит"}, headers=login("vet")).json()
+    assert [d["kind"] for d in data["drafts"]] == ["treatment"]
+
+
+def test_false_draft_claim_is_replaced_by_the_reason(client, login, fake_llm):
+    fake_llm(tool_call("draft_record", kind="milk_test", inv_number=99999, milk_kg=30), text("Черновик готов: проверьте и нажмите «Сохранить»."))
+    data = client.post("/api/assistant/chat", json={"message": "99999 удой 30"}, headers=login("operator")).json()
+    assert data["drafts"] == []
+    assert "не найдено" in data["reply"]
+    assert "готов" not in data["reply"]

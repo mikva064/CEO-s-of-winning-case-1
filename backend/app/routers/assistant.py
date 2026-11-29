@@ -7,7 +7,7 @@ from app.config import settings
 from app.i18n import t
 from app.schemas import AssistantReply, AssistantRequest, AssistantStatus, Transcript
 from app.security import CurrentUser, DbSession
-from app.services.assistant import agent, llm, speech
+from app.services.assistant import agent, llm, numbers, speech, tools
 
 router = APIRouter(prefix="/assistant", tags=["ИИ-ассистент"])
 
@@ -37,7 +37,7 @@ def chat(request: AssistantRequest, db: DbSession, user: CurrentUser):
 
 
 @router.post("/transcribe", response_model=Transcript, summary="Распознать речь (голосовой ввод)")
-async def transcribe(_user: CurrentUser, audio: Annotated[UploadFile, File(description="Запись с микрофона: webm, ogg, wav, m4a")]):
+async def transcribe(db: DbSession, _user: CurrentUser, audio: Annotated[UploadFile, File(description="Запись с микрофона: webm, ogg, wav, m4a")]):
     data = await audio.read(MAX_AUDIO_BYTES + 1)
     if len(data) > MAX_AUDIO_BYTES:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, t("err.file_too_large", mb=10))
@@ -45,9 +45,9 @@ async def transcribe(_user: CurrentUser, audio: Annotated[UploadFile, File(descr
     try:
         from starlette.concurrency import run_in_threadpool
 
-        text, seconds = await run_in_threadpool(speech.transcribe, data, language)
+        text, seconds = await run_in_threadpool(speech.transcribe, data, language, tools.vocabulary(db))
     except speech.SpeechUnavailable as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, t("err.speech_unavailable")) from exc
     if not text:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, t("err.audio_empty"))
-    return Transcript(text=text, language=language, seconds=seconds)
+    return Transcript(text=numbers.normalize(text), language=language, seconds=seconds)

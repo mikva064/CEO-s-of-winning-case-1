@@ -53,7 +53,22 @@ def is_installed() -> bool:
     return True
 
 
-def transcribe(audio: bytes, language: str) -> tuple[str, float]:
+MAX_PROMPT_CHARS = 450  # подсказка Whisper ограничена ~224 токенами
+
+
+def build_prompt(language: str, terms: list[str]) -> str:
+    """Общий словарь фермы + клички быков и препараты из базы: без них «Тайбурыл» слышится как «Тейбурилл»."""
+    prompt = VOCABULARY.get(language, "")
+    for term in terms:
+        if not term or term in prompt:
+            continue
+        if len(prompt) + len(term) + 2 > MAX_PROMPT_CHARS:
+            break
+        prompt += f" {term},"
+    return prompt.rstrip(",")
+
+
+def transcribe(audio: bytes, language: str, terms: list[str] | None = None) -> tuple[str, float]:
     """Текст и длительность записи в секундах. Формат любой, который понимает ffmpeg (webm, ogg, wav, m4a)."""
     model = _load()
     segments, info = model.transcribe(
@@ -61,7 +76,7 @@ def transcribe(audio: bytes, language: str) -> tuple[str, float]:
         language=language,
         beam_size=5,
         vad_filter=True,
-        initial_prompt=VOCABULARY.get(language),
+        initial_prompt=build_prompt(language, terms or []),
     )
     text = " ".join(segment.text.strip() for segment in segments).strip()
     return text, round(info.duration, 1)

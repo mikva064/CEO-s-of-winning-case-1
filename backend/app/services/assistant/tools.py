@@ -6,6 +6,7 @@
 """
 
 import datetime as dt
+import difflib
 import inspect
 import re
 from collections import Counter
@@ -20,7 +21,7 @@ from sqlalchemy.orm import Session
 from app import schemas
 from app.config import settings
 from app.i18n import t
-from app.models import Animal, AnimalStatus, Bull, HerdGroup, Role, Sex, Treatment, User
+from app.models import Animal, AnimalStatus, Bull, HerdGroup, Insemination, Role, Sex, Treatment, User
 from app.permissions import WRITE_ROLES
 from app.services import breeding, herd, herd_logic, passport
 from app.services.completeness import DataWindow, find_issues
@@ -301,19 +302,93 @@ def _validated(schema: type[BaseModel], payload: dict) -> dict:
         raise ToolError(problems) from exc
 
 
-def _find_bull(ctx: Context, text: str) -> Bull | None:
-    # Быков десятки: сравниваем в Python, чтобы кириллица («маверик» / «Маверик») совпадала без учёта регистра
+# ---------- Похожие названия: голос слышит «Тейбурилл» вместо «Тайбурыл» ----------
+
+_TRANSLIT = str.maketrans({
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e", "ж": "zh", "з": "z", "и": "i",
+    "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t",
+    "у": "u", "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sch", "ъ": "", "ы": "y", "ь": "",
+    "э": "e", "ю": "yu", "я": "ya", "қ": "k", "ғ": "g", "ң": "n", "ү": "u", "ұ": "u", "ө": "o", "ә": "a", "і": "i", "һ": "h",
+})
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[\s\-.,()«»\"']+", "", text.casefold().replace("ё", "е"))
+
+
+def _closest(heard: str, options: dict[str, object], cutoff: float):
+    """Самый похожий вариант, если он достаточно похож и заметно лучше второго (иначе — не угадываем)."""
+    variants = {_norm(heard), _norm(heard).translate(_TRANSLIT)}
+    scored: dict[int, tuple[float, object]] = {}
+    for key, value in options.items():
+        score = max(difflib.SequenceMatcher(None, v, key).ratio() for v in variants)
+        if score > scored.get(id(value), (0, None))[0]:
+            scored[id(value)] = (score, value)
+    ranked = sorted(scored.values(), key=lambda x: x[0], reverse=True)
+    if not ranked or ranked[0][0] < cutoff:
+        return None
+    if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 0.08:
+        return None
+    return ranked[0][1]
+
+
+def _find_bull(ctx: Context, text: str) -> tuple[Bull | None, bool]:
+    """→ (бык, найден ли по похожему написанию). Сначала точное совпадение кода или клички, затем похожее."""
     value = text.strip().casefold()
     bulls = ctx.db.scalars(select(Bull)).all()
     for match in (
         lambda b: b.code.casefold() == value,
         lambda b: (b.name or "").casefold() == value,
-        lambda b: value in b.code.casefold() or value in (b.name or "").casefold(),
+        lambda b: value in b.code.casefold() or (b.name and value in b.name.casefold()),
     ):
         found = [b for b in bulls if match(b)]
         if found:
-            return found[0]
-    return None
+            return found[0], False
+    options: dict[str, object] = {}
+    for bull in bulls:
+        options[_norm(bull.code)] = bull
+        if bull.name:
+            options[_norm(bull.name)] = bull
+            options[_norm(bull.name).translate(_TRANSLIT)] = bull
+    guess = _closest(text, options, cutoff=0.65)
+    return guess, guess is not None
+
+
+def _known_drugs(ctx: Context) -> list[str]:
+    rows = ctx.db.execute(
+        select(Treatment.drug, func.count()).where(Treatment.drug.is_not(None)).group_by(Treatment.drug).order_by(func.count().desc())
+    ).all()
+    return [name for name, _ in rows]
+
+
+def _canonical_drug(ctx: Context, heard: str) -> tuple[str, bool]:
+    """Название препарата как в ветжурнале фермы. → (название, исправлено ли по похожему)."""
+    drugs = _known_drugs(ctx)
+    exact = next((d for d in drugs if _norm(d) == _norm(heard)), None)
+    if exact:
+        return exact, False
+    # Назвали коротко («флунекс»), а в журнале — «Флунекс + расчистка»: берём, только если вариант один
+    containing = [d for d in drugs if len(_norm(heard)) >= 5 and _norm(heard) in _norm(d)]
+    if len(containing) == 1:
+        return containing[0], True
+    guess = _closest(heard, {_norm(d): d for d in drugs}, cutoff=0.8)
+    return (guess, True) if guess else (heard, False)
+
+
+def vocabulary(db: Session) -> list[str]:
+    """Клички быков (сначала самые используемые) и препараты фермы — подсказка для распознавания речи."""
+    bulls = db.execute(
+        select(Bull.name, func.count(Insemination.id))
+        .outerjoin(Insemination, Insemination.bull_id == Bull.id)
+        .where(Bull.name.is_not(None))
+        .group_by(Bull.id)
+        .order_by(func.count(Insemination.id).desc())
+        .limit(25)
+    ).all()
+    drugs = db.execute(
+        select(Treatment.drug).where(Treatment.drug.is_not(None)).group_by(Treatment.drug).order_by(func.count().desc()).limit(12)
+    ).scalars().all()
+    return [name for name, _ in bulls] + list(drugs)
 
 
 def _usual_withdrawal(ctx: Context, drug: str) -> int | None:
@@ -335,9 +410,30 @@ def _usual_withdrawal(ctx: Context, drug: str) -> int | None:
     return max(counts, key=lambda days: (counts[days], days))
 
 
-def draft_record(ctx: Context, kind: str, inv_number: Any, date: Any = None, **data: Any) -> dict:
+def _guess_kind(data: dict) -> str | None:
+    """Модель иногда не указывает вид записи — определяем по тому, какие данные она передала."""
+    result = str(data.get("result") or "").casefold()
+    if data.get("diagnosis") or data.get("drug"):
+        return "treatment"
+    if data.get("milk_kg") is not None or data.get("scc_thousand") is not None:
+        return "milk_test"
+    if data.get("bull"):
+        return "insemination"
+    if result.startswith(("стел", "ялов", "буаз", "қысыр")):
+        return "ultrasound"
+    if data.get("calf_sex") or data.get("calf_weight_kg") is not None:
+        return "calving"
+    if data.get("group"):
+        return "movement"
+    if data.get("event"):
+        return "vet_event"
+    return None
+
+
+def draft_record(ctx: Context, inv_number: Any, kind: str | None = None, date: Any = None, **data: Any) -> dict:
+    kind = kind or _guess_kind(data)
     if kind not in KIND_PERMISSION:
-        raise ToolError(t("assistant.err.unknown_kind", kind=kind))
+        raise ToolError(t("assistant.err.unknown_kind", kind=kind or "?"))
     _check_role(ctx, kind)
     animal = passport.load_animal(ctx.db, _resolve(ctx, inv_number).id)
     when = _parse_date(ctx, date)
@@ -364,13 +460,15 @@ def draft_record(ctx: Context, kind: str, inv_number: Any, date: Any = None, **d
         bull_text = str(data.get("bull") or "").strip()
         if not bull_text:
             raise ToolError(t("assistant.err.need", fields=t("assistant.f.bull")))
-        bull = _find_bull(ctx, bull_text)
+        bull, guessed = _find_bull(ctx, bull_text)
         payload = {**base, "bull_id": bull.id} if bull else {**base, "bull_raw": bull_text}
         payload = _validated(schemas.InseminationCreate, payload)
         endpoint = "/api/inseminations"
         fields.append((t("assistant.f.bull"), f"{bull.code}{' ' + bull.name if bull.name else ''}" if bull else bull_text))
         if bull is None:
             warnings.append(t("assistant.warn.bull_unknown", bull=bull_text))
+        elif guessed:
+            warnings.append(t("assistant.warn.bull_guess", heard=bull_text, bull=bull.name or bull.code))
         else:
             related = breeding.related_bull(ctx.db, animal, bull.id)
             if related is not None:
@@ -414,6 +512,11 @@ def draft_record(ctx: Context, kind: str, inv_number: Any, date: Any = None, **d
         if not diagnosis:
             raise ToolError(t("assistant.err.need", fields=t("assistant.f.diagnosis")))
         drug = str(data.get("drug") or "").strip() or None
+        if drug:
+            heard_drug = drug
+            drug, guessed_drug = _canonical_drug(ctx, drug)
+            if guessed_drug:
+                warnings.append(t("assistant.warn.drug_guess", heard=heard_drug, drug=drug))
         course = _number(data.get("course_days"))
         withdrawal = _number(data.get("milk_withdrawal_days"))
         if withdrawal is None and drug:
