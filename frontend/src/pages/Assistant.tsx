@@ -200,7 +200,7 @@ export default function Assistant() {
 
       <form className="card p-2 flex items-center gap-2 sticky bottom-20 md:bottom-4" onSubmit={e => { e.preventDefault(); send(text) }}>
         <input className="input border-0 focus:ring-0 h-12" placeholder={tr("Например: 1001 удой 32 литра")} value={text} onChange={e => setText(e.target.value)} disabled={!!busy} />
-        {recorder.supported
+        {recorder.supported && status?.speech_ready !== false
           ? <button type="button" title={recorder.recording ? tr('Остановить запись') : tr('Сказать голосом')} disabled={busy !== null && !recorder.recording}
               className={`w-12 h-12 shrink-0 rounded-xl grid place-items-center transition ${recorder.recording ? 'bg-stamp text-white animate-pulse' : 'bg-paper text-ink-2 hover:bg-sky-50 hover:text-sky-600'}`}
               onClick={() => recorder.recording ? recorder.stop() : recorder.start().catch(e => setMessages(m => [...m, { role: 'error', text: tr('Микрофон недоступен: {error}', { error: e.message }) }]))}>

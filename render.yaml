@@ -1,0 +1,17 @@
+# Демо-стенд на Render.com (бесплатный тариф): Dashboard → New → Blueprint → этот репозиторий.
+# Бесплатный сервер — 512 МБ памяти, поэтому без распознавания речи; засыпает после 15 минут простоя.
+services:
+  - type: web
+    name: kp-passport
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: WHISPER_MODEL
+        value: "off"
+      - key: JWT_SECRET
+        generateValue: true
+      # Ключ OpenAI-совместимого API для ассистента (NVIDIA). Без него работает всё, кроме ассистента
+      - key: LLM_API_KEY
+        sync: false

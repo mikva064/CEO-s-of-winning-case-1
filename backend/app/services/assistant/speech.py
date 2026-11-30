@@ -27,6 +27,8 @@ def _load():
     global _model
     with _lock:
         if _model is None:
+            if not is_installed():
+                raise SpeechUnavailable("распознавание речи выключено или не установлено")
             try:
                 from faster_whisper import WhisperModel
             except ImportError as exc:
@@ -46,6 +48,8 @@ def is_loaded() -> bool:
 
 
 def is_installed() -> bool:
+    if settings.whisper_model.lower() in {"", "off", "none"}:
+        return False  # WHISPER_MODEL=off: сервер без памяти под модель (например, бесплатный хостинг)
     try:
         import faster_whisper  # noqa: F401
     except ImportError:

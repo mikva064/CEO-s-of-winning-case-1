@@ -141,3 +141,13 @@ def test_frontend_is_served_with_the_api(dist):
     assert web.get("/api/health").json() == {"status": "ok"}
     assert web.get("/api/nothing").status_code == 404  # неизвестный API — не страница интерфейса
     assert web.get("/../../app/main.py").text == "<html>app</html>"
+
+
+def test_speech_can_be_switched_off(client, login, monkeypatch):
+    """Бесплатный сервер с 512 МБ: распознавание речи выключено, интерфейс прячет микрофон."""
+    monkeypatch.setattr(settings, "whisper_model", "off")
+    assert client.get("/api/assistant/status", headers=login("zootech")).json()["speech_ready"] is False
+    response = client.post(
+        "/api/assistant/transcribe", files={"audio": ("a.webm", b"x" * 100, "audio/webm")}, headers=login("zootech")
+    )
+    assert response.status_code == 503

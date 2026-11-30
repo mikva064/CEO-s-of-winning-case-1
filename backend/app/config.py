@@ -55,7 +55,8 @@ class Settings(BaseSettings):
     llm_keep_alive: str = "5m"
     # Сколько слоёв модели держать на видеокарте (остальные — в обычной памяти, медленнее). Пусто — все
     llm_gpu_layers: int | None = None
-    # Распознавание речи: faster-whisper (tiny/base/small/medium). Модель скачивается при первом запуске
+    # Распознавание речи: faster-whisper (tiny/base/small/medium; off — выключено).
+    # Модель скачивается при первом запуске
     whisper_model: str = "small"
     whisper_device: str = "cpu"  # cpu | cuda (для cuda нужны библиотеки CUDA 12 и cuDNN 9)
     whisper_dir: str = "./models/whisper"

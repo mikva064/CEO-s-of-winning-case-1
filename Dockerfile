@@ -1,6 +1,6 @@
-# Демо-стенд «всё в одном» (Hugging Face Spaces и любой хостинг с Docker):
-# интерфейс, API и распознавание речи в одном контейнере, один адрес.
-# Языковая модель — внешний OpenAI-совместимый API (LLM_PROVIDER=openai, LLM_API_KEY в секретах).
+# Демо-стенд «всё в одном» (Render, Hugging Face Spaces и любой хостинг с Docker):
+# интерфейс и API в одном контейнере, один адрес. База собирается при сборке образа.
+# Языковая модель — внешний OpenAI-совместимый API (LLM_PROVIDER=openai, LLM_API_KEY в секретах хостинга).
 # Для пилота на ферме — docker-compose.yml (PostgreSQL, локальная модель).
 
 FROM node:22-alpine AS frontend
@@ -30,13 +30,20 @@ COPY --chown=user --from=frontend /src/dist ./static
 RUN chown user /app
 USER user
 
-# Модель распознавания речи скачивается при сборке, чтобы первая голосовая команда не ждала
-RUN python -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8', download_root='models/whisper')"
+# Распознавание речи: small (~480 МБ памяти) или off — для бесплатных серверов с 512 МБ
+ARG WHISPER_MODEL=small
+RUN if [ "$WHISPER_MODEL" != "off" ]; then \
+      python -c "from faster_whisper import WhisperModel; WhisperModel('$WHISPER_MODEL', device='cpu', compute_type='int8', download_root='models/whisper')"; \
+    fi
 
-ENV DATABASE_URL=sqlite:///./data/passport.db \
-    FRONTEND_DIST=/app/static \
+# База демо-стенда: выгрузка кейса (deploy/data/case.xlsx или CASE_DATA_URL), иначе демо-стадо
+ARG CASE_DATA_URL=https://huggingface.co/datasets/Mikva/kp-case-data/resolve/main/case.xlsx
+RUN CASE_DATA_URL="$CASE_DATA_URL" sh deploy/build_db.sh
+
+ENV FRONTEND_DIST=/app/static \
     LLM_PROVIDER=openai \
     LLM_MODEL=moonshotai/kimi-k3.1-pro \
+    WHISPER_MODEL=$WHISPER_MODEL \
     WHISPER_DIR=/app/models/whisper \
     PORT=7860
 EXPOSE 7860
