@@ -35,7 +35,7 @@ from app.models import (
     User,
     VetEvent,
 )
-from app.permissions import WRITE_ROLES
+from app.permissions import WRITE_ROLES, hidden_journals
 from app.security import CurrentUser, DbSession, require_roles
 from app.services import breeding
 from app.i18n import t
@@ -77,6 +77,10 @@ def _check_common(spec: EventSpec, obj: Any, animal: Animal) -> None:
     """Общие правила для всех журналов: дата не в будущем, не раньше рождения, не после выбытия."""
     if obj.date > dt.date.today():
         raise _unprocessable(t("err.date_in_future"))
+    if settings.as_of_date is not None and obj.date > settings.as_of_date:
+        # Дата отчётов закреплена (демо на исторической выгрузке): запись позже неё не попала бы
+        # ни в задачи, ни в «молоко не сдавать» — лучше сразу сказать об этом
+        raise _unprocessable(t("err.date_after_as_of", date=f"{settings.as_of_date:%d.%m.%Y}"))
     if animal.birth_date and obj.date < animal.birth_date:
         raise _unprocessable(t("err.date_before_birth"))
     if spec.female_only and animal.sex != Sex.female:
@@ -97,16 +101,21 @@ def make_router(spec: EventSpec) -> APIRouter:
     )
     model = spec.model
 
+    def _check_read(user: User) -> None:
+        if model.__tablename__ in hidden_journals(user.role):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=t("err.journal_hidden"))
+
     @router.get("", response_model=list[spec.out_schema], summary=f"Список: {spec.tag}")
     def list_items(
         db: DbSession,
-        _user: CurrentUser,
+        user: CurrentUser,
         animal_id: int | None = None,
         date_from: dt.date | None = None,
         date_to: dt.date | None = None,
         limit: Annotated[int, Query(ge=1, le=1000)] = 100,
         offset: Annotated[int, Query(ge=0)] = 0,
     ):
+        _check_read(user)
         query = select(model)
         if animal_id is not None:
             query = query.where(model.animal_id == animal_id)
@@ -118,7 +127,8 @@ def make_router(spec: EventSpec) -> APIRouter:
         return db.scalars(query).all()
 
     @router.get("/{item_id}", response_model=spec.out_schema)
-    def get_item(item_id: int, db: DbSession, _user: CurrentUser):
+    def get_item(item_id: int, db: DbSession, user: CurrentUser):
+        _check_read(user)
         return _get_or_404(db, model, item_id, "record")
 
     @router.post("", response_model=spec.out_schema, status_code=status.HTTP_201_CREATED)

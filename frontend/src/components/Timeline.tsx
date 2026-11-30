@@ -66,7 +66,9 @@ function Details({ e }: { e: AnimalEvent }) {
   return <div className="text-sm text-ink-2 mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">{items.map((p, i) => <span key={i}>{p}</span>)}</div>
 }
 
-export default function Timeline({ events }: { events: AnimalEvent[] }) {
+const SECTION_RU: Record<string, string> = { inseminations: 'осеменения и УЗИ', vet_events: 'ветмероприятия' }
+
+export default function Timeline({ events, hiddenSections = [] }: { events: AnimalEvent[]; hiddenSections?: string[] }) {
   const { sees } = useSession()
   const visible = events.filter(e => sees(e.type))
   const hidden = events.length - visible.length
@@ -102,6 +104,11 @@ export default function Timeline({ events }: { events: AnimalEvent[] }) {
         })}
         <button onClick={() => setDesc(!desc)} className="chip border border-line text-ink-2 ml-auto">{desc ? tr("Сначала новые") : tr("С рождения")}</button>
       </div>
+      {hiddenSections.length > 0 && (
+        <div className="mx-5 mb-3 text-xs text-ink-3 flex items-center gap-1.5"><EyeOff size={13} />
+          {tr("Не входит в работу вашей роли:")} {hiddenSections.map(s => tr(SECTION_RU[s] ?? s)).join(', ')}
+        </div>
+      )}
       {hidden > 0 && (
         <div className="mx-5 mb-3 text-xs text-ink-3 flex items-center gap-1.5"><EyeOff size={13} />{tr("Скрыто для вашей роли:")} {hidden} {tr("записей")}</div>
       )}

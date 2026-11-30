@@ -40,21 +40,21 @@ export default function Layout() {
   return (
     <div className="min-h-screen pb-24 md:pb-10">
       <header className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-line no-print">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center gap-4">
+        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center gap-3">
           <NavLink to={role.home} className="shrink-0"><Logo /></NavLink>
-          <nav className="hidden md:flex items-center gap-1 ml-2">
+          <nav className="hidden md:flex items-center gap-0.5 ml-1 min-w-0">
             {items.map(it => (
-              <NavLink key={it.to} to={it.to} end={it.end}
-                className={({ isActive }) => `px-3 h-9 rounded-lg text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${isActive ? 'bg-ink text-white' : 'text-ink-2 hover:bg-paper'}`}>
-                <it.Icon size={16} />{it.label}
+              <NavLink key={it.to} to={it.to} end={it.end} title={it.label}
+                className={({ isActive }) => `px-2.5 xl:px-3 h-9 rounded-lg text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap transition ${isActive ? 'bg-ink text-white' : 'text-ink-2 hover:bg-paper'}`}>
+                <it.Icon size={16} /><span className="hidden lg:inline">{it.label}</span>
               </NavLink>
             ))}
           </nav>
-          <div className="hidden lg:block flex-1 max-w-sm ml-auto"><SearchBox /></div>
-          <div className="ml-auto lg:ml-0 flex items-center gap-3">
+          <div className="hidden 2xl:block flex-1 max-w-xs ml-auto"><SearchBox /></div>
+          <div className="ml-auto 2xl:ml-0 flex items-center gap-3 shrink-0">
             <LangSwitch />
-            <div className="text-right leading-tight hidden sm:block">
-              <div className="text-sm font-semibold">{session.name}</div>
+            <div className="text-right leading-tight hidden sm:block max-w-[160px]">
+              <div className="text-sm font-semibold truncate" title={session.name}>{session.name}</div>
               <div className="text-[11px] text-sky-600 font-semibold uppercase tracking-wide">{role.label}</div>
             </div>
             <button className="w-9 h-9 rounded-lg grid place-items-center text-ink-3 hover:bg-paper hover:text-ink" title={tr("Сменить роль")}
@@ -70,7 +70,7 @@ export default function Layout() {
         )}
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-5">
+      <main className="max-w-7xl mx-auto px-4 py-5">
         <Outlet />
       </main>
 

@@ -1,3 +1,4 @@
+from app import cache
 from fastapi import APIRouter, HTTPException, status
 
 from app.models import Animal
@@ -28,7 +29,8 @@ def bulls_for_animal(animal_id: int, db: DbSession, _user: CurrentUser):
 @router.get("/plan", response_model=BreedingPlan, summary="План осеменения: кого пора осеменять и каким быком")
 def plan(db: DbSession, _user: CurrentUser, as_of: AsOf = None):
     """Тёлки старше 13 месяцев и коровы через 45+ дней после отёла, которые не стельные и не ждут УЗИ."""
-    return breeding.plan(db, as_of or data_as_of(db))
+    day = as_of or data_as_of(db)
+    return cache.cached(db, "br.plan", (day,), lambda: breeding.plan(db, day))
 
 
 @router.get(
@@ -37,4 +39,5 @@ def plan(db: DbSession, _user: CurrentUser, as_of: AsOf = None):
     summary="Родственные осеменения в истории и инбредные животные",
 )
 def inbreeding_report(db: DbSession, _user: CurrentUser, as_of: AsOf = None):
-    return breeding.history(db, as_of or data_as_of(db))
+    day = as_of or data_as_of(db)
+    return cache.cached(db, "br.history", (day,), lambda: breeding.history(db, day))

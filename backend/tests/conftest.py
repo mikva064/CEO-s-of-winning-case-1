@@ -2,6 +2,8 @@ import os
 
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["DEMO_PASSWORD"] = "test-password"
+# в тестах отчёты не прогреваются фоном: общая in-memory база одна на процесс
+os.environ["WARM_CACHE"] = "false"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -17,12 +19,14 @@ for _name, _field in Settings.model_fields.items():
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.seed import Seeder  # noqa: E402
+from app import cache  # noqa: E402
 
 PASSWORD = "test-password"
 
 
 @pytest.fixture()
 def client():
+    cache.clear()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     with SessionLocal() as db:

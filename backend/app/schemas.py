@@ -354,6 +354,8 @@ class PassportOut(BaseModel):
     disposal: DisposalOut | None
     timeline: list[TimelineItem]
     history: list[AuditOut]
+    # Журналы, скрытые для роли запросившего (permissions.READ_HIDDEN)
+    hidden_sections: list[str] = []
 
 
 class PassportCheck(BaseModel):

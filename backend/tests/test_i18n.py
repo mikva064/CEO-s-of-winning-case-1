@@ -119,7 +119,7 @@ def test_breeding_in_kazakh(client, login):
     lastochka = client.get("/api/animals/lookup/1003", headers=headers).json()["id"]
     advice = client.get(f"/api/breeding/animals/{lastochka}/bulls", headers=headers).json()
     forbidden = next(o for o in advice["options"] if o["risk"] == "forbidden")
-    assert forbidden["relation"] == "атасы"
+    assert forbidden["relation"] == "әкесі"
     assert advice["message"].startswith("Болмайды:")
 
 
@@ -133,7 +133,7 @@ def test_related_bull_error_in_kazakh(client, login):
         headers=headers,
     )
     assert response.status_code == 409
-    assert "сиырдың атасы" in response.json()["detail"]["message"]
+    assert "сиырдың әкесі" in response.json()["detail"]["message"]
 
 
 def test_passport_issues_and_timeline_in_kazakh(client, login):

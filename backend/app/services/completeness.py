@@ -23,6 +23,8 @@ ISSUE_CODES = (
     "status_without_disposal", "disposal_but_in_herd", "calving_without_insemination",
     "calf_weight_missing", "pregnancy_result_missing", "milk_test_gap", "positive_test",
     "duplicate_record",
+    # считаются при сборке паспорта (нужна родословная): services/passport.pedigree_issues
+    "related_insemination", "inbred_animal",
 )
 
 

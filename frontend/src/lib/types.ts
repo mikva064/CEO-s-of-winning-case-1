@@ -71,6 +71,8 @@ export interface AnimalEvent {
 }
 
 export interface AnimalDetail extends Omit<AnimalSummary, 'warnings'> {
+  /** Журналы, которые сервер скрыл для роли (inseminations, vet_events) */
+  hiddenSections?: string[]
   originCountryNo: string | null
   arrival: string | null
   registryGroup: string | null

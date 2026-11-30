@@ -37,11 +37,12 @@ export const WARNING_LABELS: Record<string, string> = {
   status_without_disposal: tr("Выбыло без акта"), disposal_but_in_herd: tr("Акт выбытия, но числится в стаде"),
   calving_without_insemination: tr("Отёл без записи об осеменении"), calf_weight_missing: tr("Не записан вес телёнка"),
   pregnancy_result_missing: tr("Осеменение без УЗИ"), milk_test_gap: tr("Пропущена контрольная дойка"),
+  related_insemination: tr("Осеменение родственным быком"), inbred_animal: tr("Животное от близкородственного спаривания"),
 }
 const BACKEND_LEVEL: Record<string, string> = {
   no_inzh: 'high', status_without_disposal: 'medium', disposal_but_in_herd: 'high', milk_test_gap: 'high',
   pregnancy_result_missing: 'medium', calving_without_insemination: 'medium', no_mother: 'medium', no_father: 'medium',
-  positive_test: 'high', duplicate_record: 'medium',
+  positive_test: 'high', duplicate_record: 'medium', related_insemination: 'high', inbred_animal: 'medium',
 }
 
 function Tip({ active, payload, unit }: { active?: boolean; payload?: { payload: Record<string, number | string>; value: number }[]; unit: string }) {

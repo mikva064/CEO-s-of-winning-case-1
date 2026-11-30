@@ -5,7 +5,7 @@ import datetime as dt
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import Animal, AuditLog, Calving, Insemination, Movement
+from app.models import Animal, AuditLog, Bull, Calving, Insemination, Movement
 from app.schemas import (
     AnimalOut,
     AnimalShort,
@@ -21,7 +21,8 @@ from app.schemas import (
     TreatmentOut,
     VetEventOut,
 )
-from app.services import herd_logic
+from app.schemas import Issue
+from app.services import breeding, herd_logic
 from app.services.completeness import DataWindow, find_issues
 from app.i18n import t
 
@@ -40,6 +41,7 @@ PASSPORT_LOAD = (
 )
 
 HISTORY_LIMIT = 50
+PEDIGREE_CODES = ("related_insemination", "inbred_animal")
 
 
 
@@ -85,6 +87,53 @@ def build_timeline(animal: Animal) -> list[TimelineItem]:
     return items
 
 
+def pedigree_context(db: Session, whole_herd: bool = False):
+    """Родословная и клички быков: для одного паспорта — запросами по месту, для стада — одним словарём."""
+    lookup = breeding._dict_lookup(db)[0] if whole_herd else breeding._orm_lookup(db)
+    bull_names = {bid: name for bid, name in db.execute(select(Bull.id, Bull.name))}
+    return lookup, bull_names
+
+
+def pedigree_issues(animal: Animal, lookup, bull_names: dict[int, str]) -> list[Issue]:
+    """Родство в истории самого животного — главная находка в данных фермы.
+
+    1. Корову осеменяли быком из её же родословной (отец, дед по матери…).
+    2. Само животное родилось от такого спаривания.
+    Порог тот же, что при подборе быка: инбридинг телёнка от 6,25% — «нельзя».
+    """
+    issues: list[Issue] = []
+
+    line = breeding.sire_line(animal.id, lookup)
+    related = []
+    for ins in sorted(animal.inseminations, key=lambda i: i.date):
+        if ins.bull_id is None:
+            continue
+        f, generation = breeding.inbreeding(line, ins.bull_id)
+        if f >= breeding.FORBIDDEN_F:
+            bull = bull_names.get(ins.bull_id, str(ins.bull_id))
+            related.append(t(
+                "issue.detail.related_insemination", date=f"{ins.date:%d.%m.%Y}", bull=bull,
+                relation=breeding._relation(generation), pct=breeding._pct(f),
+            ))
+    if related:
+        issues.append(Issue(
+            code="related_insemination", severity="warning",
+            message=t("issue.related_insemination") + ": " + "; ".join(related),
+        ))
+
+    if animal.mother_id is not None and animal.father_id is not None:
+        f, generation = breeding.inbreeding(breeding.sire_line(animal.mother_id, lookup), animal.father_id)
+        if f > 0:
+            bull = bull_names.get(animal.father_id, str(animal.father_id))
+            issues.append(Issue(
+                code="inbred_animal", severity="warning" if f >= breeding.FORBIDDEN_F else "info",
+                message=t("issue.inbred_animal") + ": " + t(
+                    "issue.detail.inbred_animal", bull=bull, relation=breeding._relation(generation), pct=breeding._pct(f),
+                ),
+            ))
+    return issues
+
+
 def load_animal(db: Session, animal_id: int) -> Animal | None:
     return db.scalars(select(Animal).options(*PASSPORT_LOAD).where(Animal.id == animal_id)).one_or_none()
 
@@ -110,7 +159,7 @@ def build_passport(db: Session, animal: Animal, as_of: dt.date | None = None) ->
         repro_state=herd_logic.repro_state(animal),
         expected_calving_date=herd_logic.expected_calving_date(animal),
         milk_withdrawal_until=herd_logic.active_withdrawal_until(animal, as_of),
-        issues=find_issues(animal, as_of, DataWindow.load(db)),
+        issues=find_issues(animal, as_of, DataWindow.load(db)) + pedigree_issues(animal, *pedigree_context(db)),
         lactations=[LactationOut.model_validate(lac) for lac in herd_logic.lactations(animal)],
         inseminations=[InseminationOut.model_validate(i) for i in animal.inseminations],
         calvings=[CalvingOut.model_validate(c) for c in animal.calvings],
@@ -121,3 +170,21 @@ def build_passport(db: Session, animal: Animal, as_of: dt.date | None = None) ->
         timeline=build_timeline(animal),
         history=[AuditOut.model_validate(h) for h in history],
     )
+
+
+# Какие пункты ленты относятся к журналу
+_TIMELINE_KINDS = {"inseminations": {"insemination", "ultrasound"}, "vet_events": {"vet_event"}}
+
+
+def hide_for_role(passport: PassportOut, hidden: set[str]) -> PassportOut:
+    """Убрать из паспорта журналы, которые роль не видит. Замечания остаются: они касаются всех."""
+    if not hidden:
+        return passport
+    update: dict = {"hidden_sections": sorted(hidden)}
+    for name in hidden:
+        if name in ("inseminations", "vet_events"):
+            update[name] = []
+    kinds = set().union(*(_TIMELINE_KINDS.get(n, set()) for n in hidden))
+    update["timeline"] = [i for i in passport.timeline if i.kind not in kinds]
+    update["history"] = [h for h in passport.history if h.entity not in hidden]
+    return passport.model_copy(update=update)

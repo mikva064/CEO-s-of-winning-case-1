@@ -51,6 +51,9 @@ def _group_name(animal: Animal) -> str | None:
 def summary(db: Session, as_of: dt.date) -> HerdSummary:
     animals = load_animals(db)
     window = DataWindow.load(db)
+    from app.services import passport as passport_service  # здесь, а не наверху: иначе цикл импортов через breeding
+
+    pedigree = passport_service.pedigree_context(db, whole_herd=True)
     in_herd = [a for a in animals if herd_logic.is_in_herd(a)]
 
     groups: dict[tuple[int | None, str], Counter] = defaultdict(Counter)
@@ -71,11 +74,13 @@ def summary(db: Session, as_of: dt.date) -> HerdSummary:
             if state in ("pregnant", "open", "awaiting_check"):
                 counter[state] += 1
 
+        # «Неполная история» — только пропуски учёта; родство считается отдельно (это не ошибка записи)
         issues = find_issues(animal, as_of, window)
         if issues:
             incomplete += 1
             counter["incomplete"] += 1
             issue_codes.update({i.code for i in issues})
+        issue_codes.update({i.code for i in passport_service.pedigree_issues(animal, *pedigree)})
 
         if herd_logic.active_withdrawal_until(animal, as_of):
             withdrawal += 1
@@ -118,9 +123,14 @@ def incomplete(
     offset: int,
 ) -> IncompletePage:
     window = DataWindow.load(db)
+    from app.services import passport as passport_service  # здесь, а не наверху: иначе цикл импортов через breeding
+
+    pedigree = passport_service.pedigree_context(db, whole_herd=True)
     items = []
     for animal in load_animals(db, in_herd_only=not include_disposed, group_id=group_id):
         issues = find_issues(animal, as_of, window)
+        if code in passport_service.PEDIGREE_CODES:
+            issues = passport_service.pedigree_issues(animal, *pedigree)
         if code:
             issues = [i for i in issues if i.code == code]
         if issues:

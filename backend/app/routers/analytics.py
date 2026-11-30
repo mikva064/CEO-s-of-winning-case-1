@@ -1,6 +1,7 @@
 import datetime as dt
 from typing import Annotated
 
+from app import cache
 from fastapi import APIRouter, Query
 
 from app.routers.herd import AsOf
@@ -18,7 +19,8 @@ router = APIRouter(prefix="/analytics", tags=["Аналитика"])
     summary="Главное для руководителя: показатели воспроизводства, риски и выводы",
 )
 def overview(db: DbSession, _user: CurrentUser, as_of: AsOf = None):
-    return analytics.overview(db, as_of or data_as_of(db))
+    day = as_of or data_as_of(db)
+    return cache.cached(db, "an.overview", (day,), lambda: analytics.overview(db, day))
 
 
 @router.get(
@@ -33,7 +35,8 @@ def reproduction(
     date_from: Annotated[dt.date | None, Query(description="Осеменения с этой даты")] = None,
     date_to: Annotated[dt.date | None, Query(description="Осеменения по эту дату")] = None,
 ):
-    return analytics.reproduction(db, as_of or data_as_of(db), date_from, date_to)
+    day = as_of or data_as_of(db)
+    return cache.cached(db, "an.repro", (day, date_from, date_to), lambda: analytics.reproduction(db, day, date_from, date_to))
 
 
 @router.get(
@@ -47,7 +50,8 @@ def repeat_breeders(
     as_of: AsOf = None,
     min_failures: Annotated[int, Query(ge=1, le=20)] = 3,
 ):
-    return analytics.repeat_breeders(db, as_of or data_as_of(db), min_failures)
+    day = as_of or data_as_of(db)
+    return cache.cached(db, "an.repeat", (day, min_failures), lambda: analytics.repeat_breeders(db, day, min_failures))
 
 
 @router.get(
@@ -56,4 +60,5 @@ def repeat_breeders(
     summary="Ранний риск мастита по соматическим клеткам контрольной дойки",
 )
 def mastitis_risk(db: DbSession, _user: CurrentUser, as_of: AsOf = None):
-    return analytics.mastitis_risk(db, as_of or data_as_of(db))
+    day = as_of or data_as_of(db)
+    return cache.cached(db, "an.mastitis", (day,), lambda: analytics.mastitis_risk(db, day))

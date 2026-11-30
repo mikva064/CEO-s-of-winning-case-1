@@ -27,3 +27,16 @@ WRITE_ROLES: dict[str, set[Role]] = {
 }
 
 AUDIT_READ_ROLES: set[Role] = {M}
+
+# Кто какие журналы НЕ видит: «вносят и видят данные в пределах своей работы».
+# Реестр, отёлы, дойки, лечение (срок «молоко не сдавать»), перемещения и выбытие нужны всем.
+# Оператору доения не нужны журнал осеменений и плановые ветмероприятия, зоотехнику — ветмероприятия.
+# Ветврач, руководитель и администратор видят всё.
+READ_HIDDEN: dict[Role, set[str]] = {
+    O: {"inseminations", "vet_events"},
+    Z: {"vet_events"},
+}
+
+
+def hidden_journals(role: Role) -> set[str]:
+    return READ_HIDDEN.get(role, set())

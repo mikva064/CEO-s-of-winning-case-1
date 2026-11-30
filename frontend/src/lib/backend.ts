@@ -24,6 +24,11 @@ export class ApiError extends Error {
   constructor(public status: number, message: string, public code?: string) { super(message) }
 }
 
+/** Дата «сегодня» для отчётов; если закреплена (демо на исторических данных) — формы подставляют её */
+export async function meta(): Promise<{ as_of: string; as_of_fixed: boolean }> {
+  return http('/api/meta')
+}
+
 export async function http<T>(path: string, init: RequestInit = {}): Promise<T> {
   const s = getSession()
   const res = await fetch(API + path, {
@@ -168,6 +173,7 @@ export async function passport(id: string): Promise<AnimalDetail & { asOf: strin
   return {
     ...base,
     asOf: p.as_of,
+    hiddenSections: p.hidden_sections ?? [],
     originCountryNo: a.origin_country_number ?? null, arrival: a.arrival_date ?? null,
     registryGroup: a.group?.name ?? null, registryStatus: a.status, note: a.note ?? null,
     mother: p.mother ? { id: String(p.mother.id), inv: p.mother.inv_number, inzh: p.mother.inzh, name: p.mother.name } : null,

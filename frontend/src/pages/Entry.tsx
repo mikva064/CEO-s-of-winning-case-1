@@ -50,6 +50,13 @@ export default function Entry() {
   const [detail, setDetail] = useState<AnimalDetail | null>(null)
   const [f, setF] = useState<F>({})
   const [date, setDate] = useState(todayIso())
+  // Если на сервере закреплена дата отчётов (AS_OF_DATE), событие позже неё не попадёт в задачи — подставляем её
+  const [maxDate, setMaxDate] = useState(todayIso())
+  const [fixedAsOf, setFixedAsOf] = useState<string | null>(null)
+  useEffect(() => {
+    if (isMock) return
+    backend.meta().then(m => { if (m.as_of_fixed) { setFixedAsOf(m.as_of); setMaxDate(m.as_of); setDate(d => (d > m.as_of ? m.as_of : d)) } }).catch(() => {})
+  }, [])
   const [bulls, setBulls] = useState<Bull[]>([])
   const [bullOpts, setBullOpts] = useState<BullOption[] | null>(null)
   const [groups, setGroups] = useState<string[]>(GROUPS)
@@ -87,7 +94,7 @@ export default function Entry() {
   /** Проверки при вводе — те самые ошибки, что нашлись в старых журналах */
   function checks(): string[] {
     const w: string[] = []
-    if (date > todayIso()) w.push(tr('Дата в будущем'))
+    if (date > maxDate) w.push(fixedAsOf ? `${tr('Дата позже даты отчётов')} ${fmtDate(fixedAsOf)}` : tr('Дата в будущем'))
     if (type === 'milk') {
       const kg = Number(s('milk'))
       if (kg === 0) w.push(tr('Удой 0 кг — так было в старых журналах по ошибке. Точно 0?'))
@@ -210,7 +217,8 @@ export default function Entry() {
         {/* 3. поля */}
         {type && (
           <div className="grid gap-4">
-            <Field label={tr("Дата")}><input type="date" className="input" value={date} max={todayIso()} onChange={e => setDate(e.target.value)} /></Field>
+            <Field label={tr("Дата")}><input type="date" className="input" value={date} max={maxDate} onChange={e => setDate(e.target.value)} />
+              {fixedAsOf && <span className="block text-xs text-ink-3 mt-1">{tr('Дата отчётов закреплена на')} {fmtDate(fixedAsOf)}</span>}</Field>
 
             {type === 'milk' && <>
               <Field label={tr("Удой за сутки, кг *")}><Num autoFocus={!!animal} value={s('milk')} onChange={e => set('milk', e.target.value)} placeholder={tr("например 28,4")} /></Field>

@@ -132,7 +132,7 @@ export default function Passport() {
 
       <div className="grid lg:grid-cols-[1.25fr_1fr] gap-5 items-start">
         <Section eyebrow={tr("История")} title={tr("Таймлайн: от рождения до сегодня")}>
-          <Timeline events={a.events} />
+          <Timeline events={a.events} hiddenSections={a.hiddenSections} />
         </Section>
         <div className="space-y-5 lg:sticky lg:top-20">
           {a.sex === 'female' && (

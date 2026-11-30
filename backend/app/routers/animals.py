@@ -19,6 +19,7 @@ from app.schemas import (
     ScanCandidate,
     ScanResult,
 )
+from app.permissions import hidden_journals
 from app.security import CurrentUser, DbSession, require_roles
 from app.services import herd_logic
 from app.services import passport as passport_service
@@ -158,13 +159,14 @@ def get_animal(animal_id: int, db: DbSession, _user: CurrentUser):
 def get_passport(
     animal_id: int,
     db: DbSession,
-    _user: CurrentUser,
+    user: CurrentUser,
     as_of: Annotated[dt.date | None, Query(description="На какую дату считать (по умолчанию — дата актуальности данных)")] = None,
 ):
     animal = passport_service.load_animal(db, animal_id)
     if animal is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, t("err.not_found.animal"))
-    return passport_service.build_passport(db, animal, as_of)
+    passport = passport_service.build_passport(db, animal, as_of)
+    return passport_service.hide_for_role(passport, hidden_journals(user.role))
 
 
 @router.get(

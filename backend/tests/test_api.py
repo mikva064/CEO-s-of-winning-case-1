@@ -178,7 +178,7 @@ def test_disposal_sets_status_and_can_be_reverted(client, login):
 
 
 def test_passport_collects_full_history(client, login):
-    headers = login("operator")
+    headers = login("vet")  # ветврач видит все журналы (оператору часть скрыта, см. test_review_fixes)
     cow = find_animal(client, headers, 1001)
     passport = client.get(f"/api/animals/{cow['id']}/passport", headers=headers)
     assert passport.status_code == 200, passport.text

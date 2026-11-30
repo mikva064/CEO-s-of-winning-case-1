@@ -1,4 +1,5 @@
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
@@ -11,6 +12,7 @@ from app.i18n import t
 from app import models  # noqa: F401  (регистрирует таблицы в metadata)
 from app.config import settings
 from app.db import Base, engine
+from app.security import DbSession
 from app.routers import analytics, animals, assistant, auth, breeding, events, herd, imports, public, reference
 
 
@@ -18,7 +20,52 @@ from app.routers import analytics, animals, assistant, auth, breeding, events, h
 async def lifespan(_app: FastAPI):
     # Для прототипа таблицы создаются при старте. Для пилота — миграции Alembic.
     Base.metadata.create_all(engine)
+    schedule_warm_cache()
     yield
+
+
+_warm_running = threading.Lock()
+_warm_pending = threading.Event()
+
+
+def schedule_warm_cache() -> None:
+    """Пересчитать отчёты в фоне (при старте и после каждой записи), если ещё не считаются."""
+    if not settings.warm_cache:
+        return
+    _warm_pending.set()
+    if _warm_running.acquire(blocking=False):
+        threading.Thread(target=_warm_loop, name="warm-cache", daemon=True).start()
+
+
+def _warm_loop() -> None:
+    try:
+        while _warm_pending.is_set():  # пока считали, могла прийти ещё одна запись — считаем заново
+            _warm_pending.clear()
+            _warm_cache()
+    finally:
+        _warm_running.release()
+
+
+def _warm_cache() -> None:
+    """Посчитать главные отчёты заранее, чтобы первый вход руководителя не ждал 10–20 секунд."""
+    from app.db import SessionLocal
+    from app.routers import analytics as an_router
+    from app.routers import herd as herd_router
+
+    db = SessionLocal()
+    try:
+        herd_router.summary(db, None, None)
+        herd_router.milk_withdrawal(db, None, None)
+        herd_router.tasks(db, None, None, 14)
+        herd_router.tasks(db, None, None, 30)
+        herd_router.incomplete(db, None, None, None, None, False, 200, 0)
+        an_router.overview(db, None, None)
+        an_router.mastitis_risk(db, None, None)
+        an_router.repeat_breeders(db, None, None, 3)
+    except Exception:  # пустая база или ошибка данных — отчёты посчитаются при первом запросе
+        logger.info("Кэш отчётов не прогрет при старте", exc_info=True)
+    finally:
+        db.close()
 
 
 app = FastAPI(
@@ -34,6 +81,21 @@ logger = logging.getLogger("app")
 def _is_unique_violation(exc: IntegrityError) -> bool:
     # PostgreSQL: SQLSTATE 23505; SQLite: «UNIQUE constraint failed»
     return getattr(exc.orig, "sqlstate", None) == "23505" or "unique" in str(exc.orig).lower()
+
+
+@app.middleware("http")
+async def rewarm_after_write(request: Request, call_next):
+    """После успешной записи отчёты по стаду устарели: пересчитываем их в фоне,
+    чтобы следующий вход руководителя открылся сразу, а не через 5 секунд."""
+    response = await call_next(request)
+    if (
+        request.method in ("POST", "PATCH", "PUT", "DELETE")
+        and response.status_code < 400
+        and request.url.path.startswith("/api/")
+        and not request.url.path.startswith(("/api/auth", "/api/assistant"))
+    ):
+        schedule_warm_cache()
+    return response
 
 
 @app.exception_handler(IntegrityError)
@@ -97,6 +159,14 @@ app.include_router(public.page_router)
 def root():
     # Интерфейс — отдельное приложение (frontend/), на адресе API открываем документацию
     return RedirectResponse("/docs")
+
+
+@app.get("/api/meta", tags=["Служебное"])
+def meta(db: DbSession):
+    """Дата «сегодня» для отчётов. Если она закреплена (AS_OF_DATE), интерфейс подставляет её в формы."""
+    from app.services.herd_logic import data_as_of
+
+    return {"as_of": data_as_of(db), "as_of_fixed": settings.as_of_date is not None}
 
 
 @app.get("/api/health", tags=["Служебное"])
