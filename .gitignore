@@ -10,3 +10,4 @@ dist/
 .claude/
 # модели распознавания речи (скачиваются при первом запуске)
 backend/models/
+deploy/data/

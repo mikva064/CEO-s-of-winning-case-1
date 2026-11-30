@@ -39,7 +39,11 @@ class Settings(BaseSettings):
     pdf_font_path: str | None = None
     pdf_font_bold_path: str | None = None
 
-    # ИИ-ассистент: локальная языковая модель через Ollama (данные фермы никуда не уходят)
+    # ИИ-ассистент. ollama — локальная модель (данные фермы никуда не уходят);
+    # openai — OpenAI-совместимый API (NVIDIA и др.) для демо-стенда без видеокарты
+    llm_provider: str = "ollama"
+    llm_api_url: str = "https://integrate.api.nvidia.com/v1"
+    llm_api_key: str | None = None
     ollama_url: str = "http://localhost:11434"
     llm_model: str = "qwen2.5:7b"
     llm_timeout_seconds: float = 120
@@ -55,6 +59,10 @@ class Settings(BaseSettings):
     whisper_model: str = "small"
     whisper_device: str = "cpu"  # cpu | cuda (для cuda нужны библиотеки CUDA 12 и cuDNN 9)
     whisper_dir: str = "./models/whisper"
+
+    # Папка собранного интерфейса (frontend/dist). Если задана — сервер сам отдаёт интерфейс,
+    # и всё приложение открывается по одному адресу (так работает демо-стенд)
+    frontend_dist: str | None = None
 
 
 settings = Settings()

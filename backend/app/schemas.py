@@ -750,6 +750,7 @@ class AssistantReply(BaseModel):
 
 class AssistantStatus(BaseModel):
     llm_ready: bool
+    provider: str = "ollama"
     model: str
     model_installed: bool
     speech_ready: bool

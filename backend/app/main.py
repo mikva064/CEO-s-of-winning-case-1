@@ -1,9 +1,11 @@
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 
 from app import i18n
@@ -93,12 +95,32 @@ app.include_router(public.api_router, prefix=API_PREFIX)
 app.include_router(public.page_router)
 
 
-@app.get("/", include_in_schema=False)
-def root():
-    # Интерфейс — отдельное приложение (frontend/), на адресе API открываем документацию
-    return RedirectResponse("/docs")
-
-
 @app.get("/api/health", tags=["Служебное"])
 def health():
     return {"status": "ok"}
+
+
+def serve_frontend(application: FastAPI, dist: Path) -> None:
+    """Демо-стенд: интерфейс и API по одному адресу. Файлы сборки отдаются как есть,
+    остальные пути (/herd, /a/1001 …) — index.html, дальше маршрутизирует сам интерфейс."""
+    dist = dist.resolve()
+    application.mount("/assets", StaticFiles(directory=dist / "assets", check_dir=False), name="assets")
+
+    @application.get("/{path:path}", include_in_schema=False)
+    def frontend(path: str):
+        if path.startswith("api/"):
+            raise HTTPException(status.HTTP_404_NOT_FOUND)
+        file = (dist / path).resolve()
+        if path and file.is_file() and file.is_relative_to(dist):
+            return FileResponse(file)
+        return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+if settings.frontend_dist and (Path(settings.frontend_dist) / "index.html").is_file():
+    serve_frontend(app, Path(settings.frontend_dist))
+else:
+
+    @app.get("/", include_in_schema=False)
+    def root():
+        # Интерфейс — отдельное приложение (frontend/), на адресе API открываем документацию
+        return RedirectResponse("/docs")

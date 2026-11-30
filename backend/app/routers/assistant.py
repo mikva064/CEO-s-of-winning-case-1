@@ -19,6 +19,7 @@ def assistant_status(_user: CurrentUser):
     running, installed = llm.status()
     return AssistantStatus(
         llm_ready=running and installed,
+        provider=settings.llm_provider,
         model=settings.llm_model,
         model_installed=installed,
         speech_ready=speech.is_installed(),

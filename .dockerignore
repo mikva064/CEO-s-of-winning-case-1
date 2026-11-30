@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/*.db
+**/.env
+**/.env.local
+backend/models
+backend/tests
+backend/import_report.json
+examples
+.git
+.claude
+*.png

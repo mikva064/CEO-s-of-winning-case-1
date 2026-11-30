@@ -14,7 +14,7 @@ type Draft = {
   animal: AnimalRef; fields: { label: string; value: string }[]; warnings: string[]
 }
 type Reply = { reply: string; drafts: Draft[]; animals: AnimalRef[]; tools_used: string[]; model: string }
-type Status = { llm_ready: boolean; model: string; model_installed: boolean; speech_ready: boolean }
+type Status = { llm_ready: boolean; provider?: string; model: string; model_installed: boolean; speech_ready: boolean }
 type DraftState = { state: 'new' | 'saving' | 'saved' | 'dismissed' | 'error'; error?: string; related?: boolean }
 type Msg =
   | { role: 'user'; text: string }
@@ -158,7 +158,7 @@ export default function Assistant() {
       </div>
       {status && !status.llm_ready && (
         <div className="card p-4 text-sm text-warn font-medium">
-          {status.model_installed ? tr("Языковая модель не запущена (Ollama).") : tr('Модель {model} не скачана: ollama pull {model}', { model: status.model })}
+          {status.provider && status.provider !== 'ollama' ? tr("Языковая модель недоступна: проверьте ключ API.") : status.model_installed ? tr("Языковая модель не запущена (Ollama).") : tr('Модель {model} не скачана: ollama pull {model}', { model: status.model })}
         </div>
       )}
 
