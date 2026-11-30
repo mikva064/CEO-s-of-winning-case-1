@@ -39,6 +39,7 @@ from app.schemas import (
 from app.services import herd_logic
 from app.i18n import count, t
 from app.services.analytics import wilson
+from app.services.cache import cached
 
 PEDIGREE_DEPTH = 5
 FORBIDDEN_F = 0.0625
@@ -308,6 +309,7 @@ def _needs_breeding(animal: Animal, as_of: dt.date) -> str | None:
     return None
 
 
+@cached
 def plan(db: Session, as_of: dt.date) -> BreedingPlan:
     bulls = list(db.scalars(select(Bull).order_by(Bull.code)))
     stats, overall_rate, herd_milk = _bull_stats(db)

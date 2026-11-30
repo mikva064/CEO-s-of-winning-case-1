@@ -41,6 +41,7 @@ ARG CASE_DATA_URL=https://huggingface.co/datasets/Mikva/kp-case-data/resolve/mai
 RUN CASE_DATA_URL="$CASE_DATA_URL" sh deploy/build_db.sh
 
 ENV FRONTEND_DIST=/app/static \
+    WARM_CACHE=true \
     LLM_PROVIDER=openai \
     LLM_API_URL=https://generativelanguage.googleapis.com/v1beta/openai \
     LLM_MODEL=gemini-3.5-flash-lite \

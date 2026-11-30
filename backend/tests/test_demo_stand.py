@@ -151,3 +151,42 @@ def test_speech_can_be_switched_off(client, login, monkeypatch):
         "/api/assistant/transcribe", files={"audio": ("a.webm", b"x" * 100, "audio/webm")}, headers=login("zootech")
     )
     assert response.status_code == 503
+
+
+def test_reports_are_cached_until_the_next_record(client, login, monkeypatch):
+    """Тяжёлые отчёты считаются один раз; новая запись сбрасывает кэш."""
+    from app.services import herd as herd_service
+    from app.services.cache import cached
+
+    calls = []
+    original = herd_service.milk_withdrawal.__wrapped__
+
+    def counting(db, as_of):
+        calls.append(as_of)
+        return original(db, as_of)
+
+    monkeypatch.setattr(herd_service, "milk_withdrawal", cached(counting))
+    vet = login("vet")
+    first = client.get("/api/herd/milk-withdrawal", headers=vet).json()
+    second = client.get("/api/herd/milk-withdrawal", headers=vet).json()
+    assert first == second and len(calls) == 1
+
+    cow = client.get("/api/animals?q=1002", headers=vet).json()["items"][0]
+    as_of = client.get("/api/herd/summary", headers=vet).json()["as_of"]
+    created = client.post(
+        "/api/treatments",
+        json={"animal_id": cow["id"], "date": as_of, "diagnosis": "Мастит", "drug": "Мастиет форте", "milk_withdrawal_days": 5},
+        headers=vet,
+    )
+    assert created.status_code == 201, created.text
+    third = client.get("/api/herd/milk-withdrawal", headers=vet).json()
+    assert len(calls) == 2
+    assert 1002 in [item["animal"]["inv_number"] for item in third]
+
+
+def test_warm_up_fills_the_cache(client):
+    from app.services import cache, warmup
+
+    cache.clear()
+    warmup.warm_up()
+    assert len(cache._store) >= 20  # 11 отчётов × 2 языка

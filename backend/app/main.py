@@ -20,6 +20,10 @@ from app.routers import analytics, animals, assistant, auth, breeding, events, h
 async def lifespan(_app: FastAPI):
     # Для прототипа таблицы создаются при старте. Для пилота — миграции Alembic.
     Base.metadata.create_all(engine)
+    if settings.warm_cache:
+        from app.services import warmup
+
+        warmup.start_in_background()
     yield
 
 

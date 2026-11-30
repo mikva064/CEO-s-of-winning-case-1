@@ -19,6 +19,7 @@ from app.schemas import (
     WithdrawalItem,
 )
 from app.services import herd_logic
+from app.services.cache import cached
 from app.services.completeness import DataWindow, find_issues
 from app.i18n import t
 
@@ -48,6 +49,7 @@ def _group_name(animal: Animal) -> str | None:
     return animal.group.name if animal.group else None
 
 
+@cached
 def summary(db: Session, as_of: dt.date) -> HerdSummary:
     animals = load_animals(db)
     window = DataWindow.load(db)
@@ -117,6 +119,14 @@ def incomplete(
     limit: int,
     offset: int,
 ) -> IncompletePage:
+    items = _incomplete_items(db, as_of, code, group_id, include_disposed)
+    return IncompletePage(as_of=as_of, total=len(items), items=items[offset : offset + limit])
+
+
+@cached
+def _incomplete_items(
+    db: Session, as_of: dt.date, code: str | None, group_id: int | None, include_disposed: bool
+) -> list[IncompleteItem]:
     window = DataWindow.load(db)
     items = []
     for animal in load_animals(db, in_herd_only=not include_disposed, group_id=group_id):
@@ -133,9 +143,10 @@ def incomplete(
             )
     # Сначала животные с ошибками, затем с большим числом замечаний
     items.sort(key=lambda it: (-sum(i.severity == "error" for i in it.issues), -len(it.issues)))
-    return IncompletePage(as_of=as_of, total=len(items), items=items[offset : offset + limit])
+    return items
 
 
+@cached
 def milk_withdrawal(db: Session, as_of: dt.date) -> list[WithdrawalItem]:
     """Коровы, чьё молоко сейчас нельзя сдавать в общий танк (идёт срок ожидания после лечения)."""
     result = []
@@ -158,6 +169,7 @@ def milk_withdrawal(db: Session, as_of: dt.date) -> list[WithdrawalItem]:
     return result
 
 
+@cached
 def tasks(db: Session, as_of: dt.date, horizon_days: int) -> list[TaskItem]:
     """Что нужно сделать в ближайшие дни: УЗИ, запуск в сухостой, ожидаемые отёлы."""
     horizon = as_of + dt.timedelta(days=horizon_days)
@@ -205,6 +217,7 @@ def _mean(values: list[float], digits: int) -> float | None:
     return round(sum(values) / len(values), digits) if values else None
 
 
+@cached
 def milk_trend(db: Session, as_of: dt.date, months: int | None = None) -> MilkTrend:
     """Средний удой и качество молока по месяцам — по всем контрольным дойкам стада.
 

@@ -41,6 +41,7 @@ from app.schemas import (
 )
 from app.i18n import count, t, times
 from app.services.herd import load_animals
+from app.services.cache import cached
 
 # ---------- Пороги ----------
 
@@ -489,6 +490,7 @@ def _repro_insights(overall: ReproductionOverall, breakdowns: dict[str, Breakdow
     return insights
 
 
+@cached
 def reproduction(
     db: Session, as_of: dt.date, date_from: dt.date | None = None, date_to: dt.date | None = None
 ) -> ReproductionReport:
@@ -521,6 +523,7 @@ def _failed_in_row(inseminations: list[Insemination]) -> int:
     return streak
 
 
+@cached
 def repeat_breeders(db: Session, as_of: dt.date, min_failures: int = 3) -> RepeatBreedersReport:
     bulls = {b.id: b for b in db.scalars(select(Bull))}
     items: list[RepeatBreederItem] = []
@@ -687,6 +690,7 @@ def _mastitis_insights(evidence: MastitisEvidence) -> list[Insight]:
     return insights
 
 
+@cached
 def mastitis_risk(db: Session, as_of: dt.date) -> MastitisRiskReport:
     items: list[MastitisRiskItem] = []
     for animal in load_animals(db, in_herd_only=True):
@@ -749,6 +753,7 @@ def mastitis_risk(db: Session, as_of: dt.date) -> MastitisRiskReport:
 # ---------- Сводка для руководителя ----------
 
 
+@cached
 def overview(db: Session, as_of: dt.date) -> AnalyticsOverview:
     from app.services import breeding  # breeding сам использует помощники отсюда
 
