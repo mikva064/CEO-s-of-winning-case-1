@@ -329,3 +329,15 @@ def test_false_draft_claim_is_replaced_by_the_reason(client, login, fake_llm):
     assert data["drafts"] == []
     assert "не найдено" in data["reply"]
     assert "готов" not in data["reply"]
+
+
+def test_diagnosis_given_as_note(client, login, fake_llm):
+    """«1914, мастит, лечим Мастиетом» — облачная модель положила диагноз в примечание."""
+    fake_llm(
+        tool_call("draft_record", kind="treatment", inv_number=1002, note="Мастит", drug="Мастиет форте", course_days=3),
+        text("Черновик готов, **проверьте**."),
+    )
+    body = client.post("/api/assistant/chat", json={"message": "1002 мастит, лечим мастиет форте"}, headers=login("vet")).json()
+    [draft] = body["drafts"]
+    assert draft["payload"]["diagnosis"] == "Мастит"
+    assert body["reply"] == "Черновик готов, проверьте."

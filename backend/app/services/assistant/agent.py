@@ -165,6 +165,8 @@ def ask(db: Session, user: User, message: str, history: list[schemas.ChatTurn]) 
             )
     if not reply:
         reply = t("assistant.too_many_steps")
+    # Интерфейс показывает текст как есть: «**жирный**» облачных моделей выглядел бы звёздочками
+    reply = re.sub(r"\*\*(.+?)\*\*", r"\1", reply)
     if not ctx.drafts and _CLAIMS_DRAFT.search(reply):
         # Модель сказала «черновик готов», а черновика нет — говорим правду
         reply = last_draft_error or t("assistant.no_draft")

@@ -12,6 +12,6 @@ services:
         value: "off"
       - key: JWT_SECRET
         generateValue: true
-      # Ключ OpenAI-совместимого API для ассистента (NVIDIA). Без него работает всё, кроме ассистента
+      # Ключ Google Gemini для ассистента (aistudio.google.com → Get API key). Без него работает всё, кроме ассистента
       - key: LLM_API_KEY
         sync: false

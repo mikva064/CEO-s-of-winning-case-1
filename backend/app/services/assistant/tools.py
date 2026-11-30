@@ -509,6 +509,10 @@ def draft_record(ctx: Context, inv_number: Any, kind: str | None = None, date: A
 
     elif kind == "treatment":
         diagnosis = str(data.get("diagnosis") or "").strip()
+        if not diagnosis and data.get("drug"):
+            # «1914, мастит, лечим …» — модель иногда кладёт диагноз в примечание
+            diagnosis = str(data.get("note") or "").strip()
+            data = {**data, "note": None}
         if not diagnosis:
             raise ToolError(t("assistant.err.need", fields=t("assistant.f.diagnosis")))
         drug = str(data.get("drug") or "").strip() or None

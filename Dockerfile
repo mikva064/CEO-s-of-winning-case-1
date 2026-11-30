@@ -1,6 +1,6 @@
 # Демо-стенд «всё в одном» (Render, Hugging Face Spaces и любой хостинг с Docker):
 # интерфейс и API в одном контейнере, один адрес. База собирается при сборке образа.
-# Языковая модель — внешний OpenAI-совместимый API (LLM_PROVIDER=openai, LLM_API_KEY в секретах хостинга).
+# Языковая модель — Google Gemini через OpenAI-совместимый API (ключ LLM_API_KEY — в секретах хостинга).
 # Для пилота на ферме — docker-compose.yml (PostgreSQL, локальная модель).
 
 FROM node:22-alpine AS frontend
@@ -42,7 +42,8 @@ RUN CASE_DATA_URL="$CASE_DATA_URL" sh deploy/build_db.sh
 
 ENV FRONTEND_DIST=/app/static \
     LLM_PROVIDER=openai \
-    LLM_MODEL=moonshotai/kimi-k3.1-pro \
+    LLM_API_URL=https://generativelanguage.googleapis.com/v1beta/openai \
+    LLM_MODEL=gemini-3.5-flash-lite \
     WHISPER_MODEL=$WHISPER_MODEL \
     WHISPER_DIR=/app/models/whisper \
     PORT=7860

@@ -3,13 +3,14 @@
 Два варианта (LLM_PROVIDER):
 - ``ollama`` — локальная модель на сервере фермы (https://ollama.com): вопросы и данные стада
   никуда не уходят. Вариант для пилота.
-- ``openai`` — любой OpenAI-совместимый API, например NVIDIA (https://build.nvidia.com).
+- ``openai`` — любой OpenAI-совместимый API: Google Gemini (так работает демо-стенд), NVIDIA и др.
   Нужен для демо-стенда без видеокарты; вопросы и данные из ответов инструментов уходят провайдеру.
 
 Агент работает с сообщениями в формате Ollama; перевод в формат OpenAI и обратно — здесь.
 """
 
 import json
+import time
 
 import httpx
 
@@ -49,16 +50,18 @@ def _to_openai(messages: list[dict]) -> list[dict]:
                 function = call.get("function", {})
                 arguments = function.get("arguments", {})
                 call_id = call.get("id") or f"call_{index}_{number}"
-                calls.append(
-                    {
-                        "id": call_id,
-                        "type": "function",
-                        "function": {
-                            "name": function.get("name", ""),
-                            "arguments": arguments if isinstance(arguments, str) else json.dumps(arguments, ensure_ascii=False),
-                        },
-                    }
-                )
+                converted = {
+                    "id": call_id,
+                    "type": "function",
+                    "function": {
+                        "name": function.get("name", ""),
+                        "arguments": arguments if isinstance(arguments, str) else json.dumps(arguments, ensure_ascii=False),
+                    },
+                }
+                if call.get("extra_content"):
+                    # Gemini: «подпись» рассуждения нужно вернуть вместе с вызовом, иначе запрос отклоняется
+                    converted["extra_content"] = call["extra_content"]
+                calls.append(converted)
             pending = [call["id"] for call in calls]
             result.append({"role": "assistant", "content": message.get("content") or None, "tool_calls": calls})
         elif message["role"] == "tool":
@@ -72,7 +75,7 @@ def _to_openai(messages: list[dict]) -> list[dict]:
 def _from_openai(message: dict) -> dict:
     """OpenAI → Ollama: агенту нужны content и tool_calls с function.name / function.arguments."""
     calls = [
-        {"id": call.get("id"), "function": call.get("function", {})}
+        {key: call[key] for key in ("id", "function", "extra_content") if call.get(key)}
         for call in message.get("tool_calls") or []
         if call.get("function", {}).get("name")
     ]
@@ -82,11 +85,19 @@ def _from_openai(message: dict) -> dict:
     return answer
 
 
+RETRY_STATUSES = {429, 500, 502, 503}  # облачные API временно перегружены — пробуем ещё раз
+RETRY_DELAYS = (1.5, 4.0)
+
+
 def _post(url: str, payload: dict, headers: dict | None = None) -> dict:
-    try:
-        response = httpx.post(url, json=payload, headers=headers, timeout=settings.llm_timeout_seconds)
-    except httpx.HTTPError as exc:
-        raise LLMUnavailable(str(exc)) from exc
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            response = httpx.post(url, json=payload, headers=headers, timeout=settings.llm_timeout_seconds)
+        except httpx.HTTPError as exc:
+            raise LLMUnavailable(str(exc)) from exc
+        if response.status_code not in RETRY_STATUSES or delay is None:
+            break
+        time.sleep(delay)
     if response.status_code != 200:
         raise LLMUnavailable(f"{response.status_code}: {response.text[:200]}")
     return response.json()
@@ -135,8 +146,9 @@ def status() -> tuple[bool, bool]:
             response.raise_for_status()
         except httpx.HTTPError:
             return False, False
-        ids = {m.get("id", "") for m in response.json().get("data", [])}
-        return True, not ids or settings.llm_model in ids
+        # Gemini называет модели «models/gemini-…», остальные — без префикса
+        ids = {m.get("id", "").removeprefix("models/") for m in response.json().get("data", [])}
+        return True, not ids or settings.llm_model.removeprefix("models/") in ids
     try:
         response = httpx.get(f"{settings.ollama_url.rstrip('/')}/api/tags", timeout=3)
         response.raise_for_status()

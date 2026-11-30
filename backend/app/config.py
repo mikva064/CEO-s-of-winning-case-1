@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     pdf_font_bold_path: str | None = None
 
     # ИИ-ассистент. ollama — локальная модель (данные фермы никуда не уходят);
-    # openai — OpenAI-совместимый API (NVIDIA и др.) для демо-стенда без видеокарты
+    # openai — OpenAI-совместимый API (Google Gemini, NVIDIA и др.) для демо-стенда без видеокарты
     llm_provider: str = "ollama"
     llm_api_url: str = "https://integrate.api.nvidia.com/v1"
     llm_api_key: str | None = None
